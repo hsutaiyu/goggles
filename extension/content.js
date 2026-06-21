@@ -359,7 +359,6 @@ function showPanel() {
 
 function hidePanel() {
   if (panel) panel.style.display = 'none';
-  if (fab) fab.style.display = 'none';
 }
 
 function togglePanel() {
@@ -877,6 +876,7 @@ try {
     createPanel();
     createFab();
     hidePanel();
+    if (fab) fab.style.display = 'none';
   }
 } catch (error) {
   console.error('[Goggles] Failed to initialize overlay/panel:', error);
