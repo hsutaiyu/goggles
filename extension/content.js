@@ -361,6 +361,11 @@ function hidePanel() {
   if (panel) panel.style.display = 'none';
 }
 
+function closePanel() {
+  hidePanel();
+  if (fab) fab.style.display = 'none';
+}
+
 function togglePanel() {
   if (!panel || panel.style.display === 'none') {
     showPanel();
@@ -421,7 +426,7 @@ function bindPanelEvents() {
   root.getElementById('goggles-toggle-mode').addEventListener('click', toggleAnnotationModeFromPanel);
   root.getElementById('goggles-save-token').addEventListener('click', saveTokenFromPanel);
   root.getElementById('goggles-send').addEventListener('click', sendAnnotationsFromPanel);
-  root.getElementById('goggles-close-panel').addEventListener('click', hidePanel);
+  root.getElementById('goggles-close-panel').addEventListener('click', closePanel);
 }
 
 async function loadPanelSettings() {
