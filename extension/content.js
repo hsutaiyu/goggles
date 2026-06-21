@@ -386,6 +386,7 @@ function togglePanel() {
 }
 
 function createFab() {
+  console.log('[Goggles] createFab called, IS_TOP_FRAME:', IS_TOP_FRAME);
   if (!IS_TOP_FRAME) return;
 
   const existing = document.getElementById('goggles-fab');
@@ -859,6 +860,7 @@ window.addEventListener('beforeunload', (event) => {
   }
 });
 
+console.log('[Goggles] Initializing content script, IS_TOP_FRAME:', IS_TOP_FRAME);
 try {
   createOverlay();
   if (IS_TOP_FRAME) {

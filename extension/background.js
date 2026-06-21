@@ -183,3 +183,28 @@ browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
     }
   }
 });
+
+async function injectIntoTab(tabId) {
+  const tab = await browser.tabs.get(tabId);
+  if (!tab.url || tab.url.startsWith('about:') || tab.url.startsWith('chrome:') || tab.url.startsWith('moz-extension:')) {
+    return;
+  }
+  try {
+    await browser.tabs.executeScript(tabId, { file: 'lib/selector-generator.js', runAt: 'document_idle' });
+    await browser.tabs.executeScript(tabId, { file: 'lib/source-maps.js', runAt: 'document_idle' });
+    await browser.tabs.executeScript(tabId, { file: 'content.js', runAt: 'document_idle' });
+    console.log('[Goggles] Injected content scripts into tab', tabId);
+  } catch (error) {
+    console.warn('[Goggles] Failed to inject into tab', tabId, error.message);
+  }
+}
+
+async function injectIntoExistingTabs() {
+  const tabs = await browser.tabs.query({});
+  for (const tab of tabs) {
+    if (tab.id) await injectIntoTab(tab.id);
+  }
+}
+
+browser.runtime.onInstalled?.addListener?.(injectIntoExistingTabs);
+browser.runtime.onStartup?.addListener?.(injectIntoExistingTabs);
