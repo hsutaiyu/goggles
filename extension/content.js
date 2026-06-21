@@ -65,30 +65,32 @@ const COMPUTED_STYLE_WHITELIST = new Set([
 const PANEL_HTML = `
   <div id="goggles-panel">
     <header>
-      <img src="${browser.runtime.getURL('icons/icon-48.png')}" alt="" width="20" height="20" />
-      <h1>Goggles</h1>
+      <img class="logo" src="${browser.runtime.getURL('icons/goggles-cat.png')}" alt="" />
+      <div class="brand">
+        <h1>GOGGLES</h1>
+        <span id="goggles-status" class="status disconnected">offline</span>
+      </div>
     </header>
-    <section class="controls">
-      <button id="goggles-toggle-mode" class="mode-toggle">Enter Annotation Mode</button>
-      <div id="goggles-status" class="status disconnected">Server disconnected</div>
-    </section>
+    <button id="goggles-toggle-mode" class="mode-toggle">Enter Annotation Mode</button>
     <section class="settings">
-      <label for="goggles-token">Server Token</label>
       <div class="token-row">
-        <input id="goggles-token" type="password" placeholder="Paste token from server" />
-        <button id="goggles-save-token">Save</button>
+        <input id="goggles-token" type="password" placeholder="Token" />
+        <button id="goggles-save-token" title="Save token">→</button>
       </div>
       <div id="goggles-token-feedback" class="token-feedback"></div>
     </section>
     <section class="pins">
-      <h2>Pins</h2>
+      <div class="pins-header">
+        <h2>Pins</h2>
+        <span id="goggles-pin-count" class="pin-count">0</span>
+      </div>
       <ul id="goggles-pin-list">
-        <li class="empty">No pins yet. Enter annotation mode and click an element.</li>
+        <li class="empty">No pins yet.</li>
       </ul>
     </section>
     <footer>
       <button id="goggles-send" class="send-button">Send to Kimi Code</button>
-      <p class="privacy">Screenshots are saved locally only. Avoid annotating sensitive pages.</p>
+      <p class="privacy">Local-only screenshots. Avoid sensitive pages.</p>
     </footer>
   </div>
 `;
@@ -96,168 +98,201 @@ const PANEL_HTML = `
 const PANEL_CSS = `
   :host {
     all: initial;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-size: 13px;
-    line-height: 1.5;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Cascadia Mono', monospace;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #e6edf3;
   }
   #goggles-panel {
     position: fixed;
     top: 0;
     right: 0;
-    width: 320px;
+    width: 260px;
     height: 100vh;
-    background-color: #0f0f0f;
-    color: #e5e5e5;
-    border-left: 1px solid #333;
-    box-shadow: -4px 0 20px rgba(0,0,0,0.5);
+    background: linear-gradient(180deg, #0b0d10 0%, #090a0c 100%);
+    border-left: 1px solid rgba(0, 212, 255, 0.16);
+    box-shadow: -8px 0 32px rgba(0,0,0,0.55), inset 1px 0 0 rgba(255,255,255,0.03);
     z-index: 2147483647;
     display: flex;
     flex-direction: column;
-    padding: 12px;
+    padding: 12px 10px;
     box-sizing: border-box;
     overflow-y: auto;
   }
   header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-bottom: 16px;
+    gap: 10px;
+    margin-bottom: 14px;
   }
-  header h1 {
-    font-size: 16px;
-    font-weight: 600;
+  .logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    box-shadow: 0 0 12px rgba(0, 212, 255, 0.25);
+  }
+  .brand { display: flex; flex-direction: column; gap: 2px; }
+  .brand h1 {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
     margin: 0;
+    color: #f0f6fc;
   }
-  section { margin-bottom: 16px; }
-  .controls { display: flex; flex-direction: column; gap: 8px; }
-  .mode-toggle {
-    background-color: #3b82f6;
-    border: none;
-    border-radius: 6px;
-    color: white;
-    cursor: pointer;
-    font-size: 13px;
-    font-weight: 500;
-    padding: 10px 12px;
-    text-align: center;
-  }
-  .mode-toggle.active { background-color: #ef4444; }
   .status {
-    border-radius: 4px;
-    font-size: 12px;
-    padding: 4px 8px;
-    text-align: center;
-  }
-  .status.connected { background-color: rgba(34, 197, 94, 0.15); color: #22c55e; }
-  .status.disconnected { background-color: rgba(239, 68, 68, 0.15); color: #ef4444; }
-  .settings label {
-    color: #a3a3a3;
-    display: block;
-    font-size: 11px;
-    font-weight: 500;
-    margin-bottom: 4px;
+    align-self: flex-start;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 7px;
     text-transform: uppercase;
   }
-  .token-row { display: flex; gap: 8px; }
-  .token-row input {
-    background-color: #1a1a1a;
-    border: 1px solid #333;
-    border-radius: 4px;
-    color: #e5e5e5;
-    flex: 1;
-    font-size: 12px;
-    padding: 6px 8px;
-  }
-  .token-row button {
-    background-color: #252525;
-    border: 1px solid #333;
-    border-radius: 4px;
-    color: #e5e5e5;
+  .status.connected { background: rgba(0, 212, 255, 0.12); color: #00d4ff; box-shadow: 0 0 8px rgba(0, 212, 255, 0.15); }
+  .status.disconnected { background: rgba(255, 82, 82, 0.1); color: #ff5252; }
+  .mode-toggle {
+    background: transparent;
+    border: 1px solid rgba(0, 212, 255, 0.45);
+    border-radius: 8px;
+    color: #00d4ff;
     cursor: pointer;
-    font-size: 12px;
-    padding: 6px 10px;
-  }
-  .token-feedback {
-    font-size: 11px;
-    margin-top: 4px;
-    min-height: 16px;
-  }
-  .token-feedback.success { color: #22c55e; }
-  .token-feedback.error { color: #ef4444; }
-  .pins { flex: 1; }
-  .pins h2 {
+    font-family: inherit;
     font-size: 12px;
     font-weight: 600;
-    margin: 0 0 8px;
+    padding: 9px 10px;
+    text-align: center;
+    transition: all 0.15s ease;
+    margin-bottom: 12px;
+  }
+  .mode-toggle:hover { background: rgba(0, 212, 255, 0.08); border-color: rgba(0, 212, 255, 0.7); }
+  .mode-toggle.active { background: rgba(0, 212, 255, 0.14); color: #00d4ff; border-color: #00d4ff; box-shadow: 0 0 12px rgba(0, 212, 255, 0.2); }
+  .settings { margin-bottom: 14px; }
+  .token-row { display: flex; gap: 6px; }
+  .token-row input {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 6px;
+    color: #e6edf3;
+    flex: 1;
+    font-family: inherit;
+    font-size: 11px;
+    padding: 7px 8px;
+  }
+  .token-row input:focus { outline: none; border-color: rgba(0, 212, 255, 0.6); }
+  .token-row button {
+    background: rgba(0, 212, 255, 0.1);
+    border: 1px solid rgba(0, 212, 255, 0.35);
+    border-radius: 6px;
+    color: #00d4ff;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 0 9px;
+  }
+  .token-row button:hover { background: rgba(0, 212, 255, 0.18); }
+  .token-feedback {
+    font-size: 10px;
+    margin-top: 5px;
+    min-height: 14px;
+  }
+  .token-feedback.success { color: #3cf0a8; }
+  .token-feedback.error { color: #ff6b6b; }
+  .pins { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .pins-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .pins-header h2 {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    margin: 0;
     text-transform: uppercase;
+    color: #8b949e;
+  }
+  .pin-count {
+    background: rgba(0, 212, 255, 0.12);
+    border-radius: 999px;
+    color: #00d4ff;
+    font-size: 10px;
+    font-weight: 700;
+    min-width: 18px;
+    padding: 1px 6px;
+    text-align: center;
   }
   #goggles-pin-list {
     list-style: none;
     margin: 0;
     padding: 0;
+    overflow-y: auto;
   }
   .pin-item {
-    background-color: #1a1a1a;
-    border: 1px solid #333;
-    border-radius: 6px;
-    margin-bottom: 8px;
-    padding: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    padding: 8px 2px;
   }
   .pin-header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-bottom: 6px;
+    gap: 6px;
+    margin-bottom: 4px;
   }
   .pin-number {
-    background-color: #3b82f6;
-    border-radius: 999px;
-    color: white;
-    font-size: 11px;
-    font-weight: 600;
-    min-width: 22px;
-    padding: 2px 6px;
+    background: rgba(0, 212, 255, 0.15);
+    border-radius: 4px;
+    color: #00d4ff;
+    font-size: 10px;
+    font-weight: 700;
+    min-width: 18px;
+    padding: 1px 5px;
     text-align: center;
   }
   .pin-tag {
-    color: #a3a3a3;
-    font-size: 11px;
-    font-weight: 500;
+    color: #8b949e;
+    font-size: 10px;
+    font-weight: 600;
     text-transform: uppercase;
   }
-  .pin-comment { font-size: 12px; margin-bottom: 6px; }
-  .pin-selector code {
-    background-color: #0f0f0f;
-    border-radius: 3px;
-    color: #a3a3a3;
+  .pin-comment {
+    color: #c9d1d9;
     font-size: 11px;
-    padding: 2px 4px;
+    line-height: 1.35;
+    margin-bottom: 3px;
+  }
+  .pin-selector code {
+    color: #6e7681;
+    font-size: 10px;
     word-break: break-all;
   }
   .empty {
-    color: #a3a3a3;
-    font-size: 12px;
+    color: #6e7681;
+    font-size: 11px;
     font-style: italic;
-    padding: 12px 0;
+    padding: 10px 0;
     text-align: center;
   }
-  footer { margin-top: auto; }
+  footer { margin-top: auto; padding-top: 10px; }
   .send-button {
-    background-color: #3b82f6;
+    background: linear-gradient(90deg, #00d4ff, #00a8ff);
     border: none;
-    border-radius: 6px;
-    color: white;
+    border-radius: 8px;
+    color: #000;
     cursor: pointer;
-    font-size: 13px;
-    font-weight: 500;
-    padding: 10px 12px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 10px;
     width: 100%;
+    box-shadow: 0 0 14px rgba(0, 212, 255, 0.25);
+    transition: transform 0.1s ease;
   }
-  .send-button:disabled { opacity: 0.6; cursor: not-allowed; }
+  .send-button:hover { transform: translateY(-1px); }
+  .send-button:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
   .privacy {
-    color: #a3a3a3;
-    font-size: 10px;
-    margin: 10px 0 0;
+    color: #484f58;
+    font-size: 9px;
+    margin: 8px 0 0;
     text-align: center;
   }
 `;
@@ -394,13 +429,13 @@ async function checkServerHealth() {
   try {
     const response = await fetch('http://127.0.0.1:8765/api/health');
     if (response.ok) {
-      status.textContent = 'Server connected';
+      status.textContent = 'online';
       status.className = 'status connected';
     } else {
       throw new Error('Health check failed');
     }
   } catch {
-    status.textContent = 'Server disconnected';
+    status.textContent = 'offline';
     status.className = 'status disconnected';
   }
 }
@@ -421,10 +456,13 @@ function escapeHtml(text) {
 function updatePanelPinList() {
   if (!panelRoot) return;
   const list = panelRoot.getElementById('goggles-pin-list');
+  const count = panelRoot.getElementById('goggles-pin-count');
   list.innerHTML = '';
 
+  if (count) count.textContent = String(pins.size);
+
   if (pins.size === 0) {
-    list.innerHTML = '<li class="empty">No pins yet. Enter annotation mode and click an element.</li>';
+    list.innerHTML = '<li class="empty">No pins yet.</li>';
     return;
   }
 
