@@ -34,3 +34,7 @@ coverage/
 # Packaged extension artifacts
 *.zip
 web-ext-artifacts/
+
+# User screenshots / attachments dropped in repo root
+ScreenShot_*.png
+Screen*.png

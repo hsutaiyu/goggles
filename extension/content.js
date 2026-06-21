@@ -65,11 +65,12 @@ const COMPUTED_STYLE_WHITELIST = new Set([
 const PANEL_HTML = `
   <div id="goggles-panel">
     <header>
-      <img class="logo" src="${browser.runtime.getURL('icons/goggles-cat.png')}" alt="" />
+      <div class="logo" style="background-image: url('${browser.runtime.getURL('icons/goggles-cat.png')}')"></div>
       <div class="brand">
         <h1>GOGGLES</h1>
         <span id="goggles-status" class="status disconnected">offline</span>
       </div>
+      <button id="goggles-close-panel" class="close-button" title="Close">×</button>
     </header>
     <button id="goggles-toggle-mode" class="mode-toggle">Enter Annotation Mode</button>
     <section class="settings">
@@ -114,7 +115,7 @@ const PANEL_CSS = `
     border: 1px solid rgba(0, 212, 255, 0.18);
     border-radius: 12px;
     box-shadow: 0 12px 40px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.03);
-    z-index: 2147483647;
+    z-index: 2147483646;
     display: flex;
     flex-direction: column;
     padding: 12px;
@@ -130,15 +131,16 @@ const PANEL_CSS = `
     border-radius: 50%;
     border: 1px solid rgba(0, 212, 255, 0.4);
     background: #0b0d10;
+    background-size: cover;
+    background-position: center;
     box-shadow: 0 4px 16px rgba(0,0,0,0.5), 0 0 14px rgba(0, 212, 255, 0.2);
     cursor: pointer;
-    z-index: 2147483646;
-    padding: 7px;
+    z-index: 2147483647;
+    padding: 0;
     box-sizing: border-box;
     transition: transform 0.15s ease, box-shadow 0.15s ease;
   }
   #goggles-fab:hover { transform: scale(1.06); box-shadow: 0 6px 20px rgba(0,0,0,0.55), 0 0 18px rgba(0, 212, 255, 0.35); }
-  #goggles-fab img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
   header {
     display: flex;
     align-items: center;
@@ -150,8 +152,22 @@ const PANEL_CSS = `
     width: 28px;
     height: 28px;
     border-radius: 7px;
+    background-size: cover;
+    background-position: center;
     box-shadow: 0 0 12px rgba(0, 212, 255, 0.25);
   }
+  .close-button {
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 6px;
+    color: #8b949e;
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    padding: 2px 6px;
+    margin-left: auto;
+  }
+  .close-button:hover { color: #f0f6fc; border-color: rgba(255,255,255,0.25); }
   .brand { display: flex; flex-direction: column; gap: 1px; flex: 1; }
   .brand h1 {
     font-size: 13px;
@@ -378,7 +394,7 @@ function createFab() {
   const fab = document.createElement('button');
   fab.id = 'goggles-fab';
   fab.title = 'Toggle Goggles panel';
-  fab.innerHTML = `<img src="${browser.runtime.getURL('icons/goggles-cat.png')}" alt="Goggles" />`;
+  fab.style.backgroundImage = `url('${browser.runtime.getURL('icons/goggles-cat.png')}')`;
   fab.addEventListener('click', (event) => {
     event.stopPropagation();
     togglePanel();
@@ -392,6 +408,7 @@ function bindPanelEvents() {
   root.getElementById('goggles-toggle-mode').addEventListener('click', toggleAnnotationModeFromPanel);
   root.getElementById('goggles-save-token').addEventListener('click', saveTokenFromPanel);
   root.getElementById('goggles-send').addEventListener('click', sendAnnotationsFromPanel);
+  root.getElementById('goggles-close-panel').addEventListener('click', hidePanel);
 }
 
 async function loadPanelSettings() {
@@ -534,7 +551,7 @@ function createOverlay() {
   overlay.id = 'goggles-overlay';
   overlay.style.position = 'fixed';
   overlay.style.inset = '0';
-  overlay.style.zIndex = '2147483646';
+  overlay.style.zIndex = '2147483645';
   overlay.style.pointerEvents = 'none';
   overlay.style.backgroundColor = 'transparent';
 
