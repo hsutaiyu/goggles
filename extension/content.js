@@ -25,6 +25,7 @@ let pins = new Map();
 let _annotationMode = false;
 let panel = null;
 let panelRoot = null;
+let fab = null;
 
 const COMPUTED_STYLE_WHITELIST = new Set([
   'color',
@@ -352,10 +353,13 @@ function createPanel() {
 function showPanel() {
   const el = createPanel();
   if (el) el.style.display = 'block';
+  if (!fab) createFab();
+  if (fab) fab.style.display = 'block';
 }
 
 function hidePanel() {
   if (panel) panel.style.display = 'none';
+  if (fab) fab.style.display = 'none';
 }
 
 function togglePanel() {
@@ -375,7 +379,7 @@ function createFab() {
     existing.remove();
   }
 
-  const fab = document.createElement('button');
+  fab = document.createElement('button');
   fab.id = 'goggles-fab';
   fab.title = 'Toggle Goggles panel';
   fab.style.position = 'fixed';
@@ -384,12 +388,12 @@ function createFab() {
   fab.style.width = '48px';
   fab.style.height = '48px';
   fab.style.borderRadius = '50%';
-  fab.style.border = '2px solid #00d4ff';
+  fab.style.border = '1px solid #00d4ff';
   fab.style.backgroundColor = '#0b0d10';
   fab.style.backgroundImage = `url('${browser.runtime.getURL('icons/goggles-cat.png')}')`;
   fab.style.backgroundSize = 'cover';
   fab.style.backgroundPosition = 'center';
-  fab.style.boxShadow = '0 0 0 2px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.5), 0 0 18px rgba(0, 212, 255, 0.4)';
+  fab.style.boxShadow = '0 0 0 1px rgba(0,0,0,0.4), 0 4px 14px rgba(0,0,0,0.5), 0 0 14px rgba(0, 212, 255, 0.35)';
   fab.style.cursor = 'pointer';
   fab.style.zIndex = '2147483647';
   fab.style.padding = '0';
@@ -398,11 +402,11 @@ function createFab() {
   fab.style.transition = 'transform 0.15s ease, box-shadow 0.15s ease';
   fab.addEventListener('mouseenter', () => {
     fab.style.transform = 'translateY(-50%) scale(1.08)';
-    fab.style.boxShadow = '0 0 0 2px rgba(0,0,0,0.4), 0 6px 22px rgba(0,0,0,0.55), 0 0 26px rgba(0, 212, 255, 0.6)';
+    fab.style.boxShadow = '0 0 0 1px rgba(0,0,0,0.4), 0 6px 20px rgba(0,0,0,0.55), 0 0 22px rgba(0, 212, 255, 0.55)';
   });
   fab.addEventListener('mouseleave', () => {
     fab.style.transform = 'translateY(-50%) scale(1)';
-    fab.style.boxShadow = '0 0 0 2px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.5), 0 0 18px rgba(0, 212, 255, 0.4)';
+    fab.style.boxShadow = '0 0 0 1px rgba(0,0,0,0.4), 0 4px 14px rgba(0,0,0,0.5), 0 0 14px rgba(0, 212, 255, 0.35)';
   });
   fab.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -871,8 +875,8 @@ try {
   createOverlay();
   if (IS_TOP_FRAME) {
     createPanel();
-    hidePanel();
     createFab();
+    hidePanel();
   }
 } catch (error) {
   console.error('[Goggles] Failed to initialize overlay/panel:', error);
