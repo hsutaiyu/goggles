@@ -105,50 +105,71 @@ const PANEL_CSS = `
   }
   #goggles-panel {
     position: fixed;
-    top: 0;
-    right: 0;
-    width: 260px;
-    height: 100vh;
+    top: 12px;
+    right: 12px;
+    width: 240px;
+    max-height: 50vh;
+    min-height: 220px;
     background: linear-gradient(180deg, #0b0d10 0%, #090a0c 100%);
-    border-left: 1px solid rgba(0, 212, 255, 0.16);
-    box-shadow: -8px 0 32px rgba(0,0,0,0.55), inset 1px 0 0 rgba(255,255,255,0.03);
+    border: 1px solid rgba(0, 212, 255, 0.18);
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.03);
     z-index: 2147483647;
     display: flex;
     flex-direction: column;
-    padding: 12px 10px;
+    padding: 12px;
     box-sizing: border-box;
     overflow-y: auto;
   }
+  #goggles-fab {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 212, 255, 0.4);
+    background: #0b0d10;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5), 0 0 14px rgba(0, 212, 255, 0.2);
+    cursor: pointer;
+    z-index: 2147483646;
+    padding: 7px;
+    box-sizing: border-box;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  #goggles-fab:hover { transform: scale(1.06); box-shadow: 0 6px 20px rgba(0,0,0,0.55), 0 0 18px rgba(0, 212, 255, 0.35); }
+  #goggles-fab img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
   header {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 10px;
     margin-bottom: 14px;
   }
   .logo {
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
     box-shadow: 0 0 12px rgba(0, 212, 255, 0.25);
   }
-  .brand { display: flex; flex-direction: column; gap: 2px; }
+  .brand { display: flex; flex-direction: column; gap: 1px; flex: 1; }
   .brand h1 {
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
     letter-spacing: 0.08em;
     margin: 0;
     color: #f0f6fc;
   }
   .status {
-    align-self: flex-start;
     border-radius: 999px;
-    font-size: 10px;
-    font-weight: 600;
-    padding: 2px 7px;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 2px 6px;
     text-transform: uppercase;
+    white-space: nowrap;
   }
-  .status.connected { background: rgba(0, 212, 255, 0.12); color: #00d4ff; box-shadow: 0 0 8px rgba(0, 212, 255, 0.15); }
-  .status.disconnected { background: rgba(255, 82, 82, 0.1); color: #ff5252; }
+  .status.connected { background: rgba(0, 212, 255, 0.14); color: #00d4ff; box-shadow: 0 0 8px rgba(0, 212, 255, 0.15); }
+  .status.disconnected { background: rgba(255, 82, 82, 0.12); color: #ff5252; }
   .mode-toggle {
     background: transparent;
     border: 1px solid rgba(0, 212, 255, 0.45);
@@ -344,6 +365,26 @@ function togglePanel() {
   } else {
     hidePanel();
   }
+}
+
+function createFab() {
+  if (!IS_TOP_FRAME) return;
+
+  const existing = document.getElementById('goggles-fab');
+  if (existing) {
+    existing.remove();
+  }
+
+  const fab = document.createElement('button');
+  fab.id = 'goggles-fab';
+  fab.title = 'Toggle Goggles panel';
+  fab.innerHTML = `<img src="${browser.runtime.getURL('icons/goggles-cat.png')}" alt="Goggles" />`;
+  fab.addEventListener('click', (event) => {
+    event.stopPropagation();
+    togglePanel();
+  });
+
+  document.body.appendChild(fab);
 }
 
 function bindPanelEvents() {
@@ -803,6 +844,7 @@ try {
   if (IS_TOP_FRAME) {
     createPanel();
     hidePanel();
+    createFab();
   }
 } catch (error) {
   console.error('[Goggles] Failed to initialize overlay/panel:', error);
