@@ -106,8 +106,9 @@ const PANEL_CSS = `
   }
   #goggles-panel {
     position: fixed;
-    top: 12px;
-    right: 12px;
+    top: 50%;
+    right: 68px;
+    transform: translateY(-50%);
     width: 240px;
     max-height: 50vh;
     min-height: 220px;
@@ -124,8 +125,8 @@ const PANEL_CSS = `
   }
   #goggles-fab {
     position: fixed;
-    bottom: 20px;
-    right: 20px;
+    top: calc(50% - 24px);
+    right: 12px;
     width: 48px;
     height: 48px;
     border-radius: 50%;
