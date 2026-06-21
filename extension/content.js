@@ -1,0 +1,771 @@
+if (!window.GogglesSelectorGenerator || !window.GogglesSourceMaps) {
+  console.error('[Goggles] Required libraries not loaded; aborting content script.', {
+    selectorGenerator: !!window.GogglesSelectorGenerator,
+    sourceMaps: !!window.GogglesSourceMaps,
+  });
+  throw new Error('Goggles libraries missing');
+}
+
+const { generateSelector, generateXPath, generateDomPath } = window.GogglesSelectorGenerator;
+const { getSourceMapForElement } = window.GogglesSourceMaps;
+
+if (window.__gogglesContentScriptLoaded) {
+  console.log('[Goggles] Content script already loaded on', window.location.href);
+} else {
+  window.__gogglesContentScriptLoaded = true;
+  console.log('[Goggles] Content script loaded on', window.location.href, 'top frame:', window.self === window.top);
+}
+
+const IS_TOP_FRAME = window.self === window.top;
+let overlay = null;
+let highlightBox = null;
+let tagBubble = null;
+let activeCommentCard = null;
+let pins = new Map();
+let _annotationMode = false;
+let panel = null;
+let panelRoot = null;
+
+const COMPUTED_STYLE_WHITELIST = new Set([
+  'color',
+  'background-color',
+  'background-image',
+  'font-size',
+  'font-weight',
+  'font-family',
+  'line-height',
+  'text-align',
+  'padding',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'margin',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+  'border',
+  'border-radius',
+  'width',
+  'height',
+  'display',
+  'position',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'flex-direction',
+  'justify-content',
+  'align-items',
+  'gap',
+  'box-shadow',
+]);
+
+const PANEL_HTML = `
+  <div id="goggles-panel">
+    <header>
+      <img src="${browser.runtime.getURL('icons/icon-48.png')}" alt="" width="20" height="20" />
+      <h1>Goggles</h1>
+    </header>
+    <section class="controls">
+      <button id="goggles-toggle-mode" class="mode-toggle">Enter Annotation Mode</button>
+      <div id="goggles-status" class="status disconnected">Server disconnected</div>
+    </section>
+    <section class="settings">
+      <label for="goggles-token">Server Token</label>
+      <div class="token-row">
+        <input id="goggles-token" type="password" placeholder="Paste token from server" />
+        <button id="goggles-save-token">Save</button>
+      </div>
+      <div id="goggles-token-feedback" class="token-feedback"></div>
+    </section>
+    <section class="pins">
+      <h2>Pins</h2>
+      <ul id="goggles-pin-list">
+        <li class="empty">No pins yet. Enter annotation mode and click an element.</li>
+      </ul>
+    </section>
+    <footer>
+      <button id="goggles-send" class="send-button">Send to Kimi Code</button>
+      <p class="privacy">Screenshots are saved locally only. Avoid annotating sensitive pages.</p>
+    </footer>
+  </div>
+`;
+
+const PANEL_CSS = `
+  :host {
+    all: initial;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  #goggles-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 320px;
+    height: 100vh;
+    background-color: #0f0f0f;
+    color: #e5e5e5;
+    border-left: 1px solid #333;
+    box-shadow: -4px 0 20px rgba(0,0,0,0.5);
+    z-index: 2147483647;
+    display: flex;
+    flex-direction: column;
+    padding: 12px;
+    box-sizing: border-box;
+    overflow-y: auto;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  header h1 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0;
+  }
+  section { margin-bottom: 16px; }
+  .controls { display: flex; flex-direction: column; gap: 8px; }
+  .mode-toggle {
+    background-color: #3b82f6;
+    border: none;
+    border-radius: 6px;
+    color: white;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 10px 12px;
+    text-align: center;
+  }
+  .mode-toggle.active { background-color: #ef4444; }
+  .status {
+    border-radius: 4px;
+    font-size: 12px;
+    padding: 4px 8px;
+    text-align: center;
+  }
+  .status.connected { background-color: rgba(34, 197, 94, 0.15); color: #22c55e; }
+  .status.disconnected { background-color: rgba(239, 68, 68, 0.15); color: #ef4444; }
+  .settings label {
+    color: #a3a3a3;
+    display: block;
+    font-size: 11px;
+    font-weight: 500;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+  }
+  .token-row { display: flex; gap: 8px; }
+  .token-row input {
+    background-color: #1a1a1a;
+    border: 1px solid #333;
+    border-radius: 4px;
+    color: #e5e5e5;
+    flex: 1;
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+  .token-row button {
+    background-color: #252525;
+    border: 1px solid #333;
+    border-radius: 4px;
+    color: #e5e5e5;
+    cursor: pointer;
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+  .token-feedback {
+    font-size: 11px;
+    margin-top: 4px;
+    min-height: 16px;
+  }
+  .token-feedback.success { color: #22c55e; }
+  .token-feedback.error { color: #ef4444; }
+  .pins { flex: 1; }
+  .pins h2 {
+    font-size: 12px;
+    font-weight: 600;
+    margin: 0 0 8px;
+    text-transform: uppercase;
+  }
+  #goggles-pin-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .pin-item {
+    background-color: #1a1a1a;
+    border: 1px solid #333;
+    border-radius: 6px;
+    margin-bottom: 8px;
+    padding: 10px;
+  }
+  .pin-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .pin-number {
+    background-color: #3b82f6;
+    border-radius: 999px;
+    color: white;
+    font-size: 11px;
+    font-weight: 600;
+    min-width: 22px;
+    padding: 2px 6px;
+    text-align: center;
+  }
+  .pin-tag {
+    color: #a3a3a3;
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
+  .pin-comment { font-size: 12px; margin-bottom: 6px; }
+  .pin-selector code {
+    background-color: #0f0f0f;
+    border-radius: 3px;
+    color: #a3a3a3;
+    font-size: 11px;
+    padding: 2px 4px;
+    word-break: break-all;
+  }
+  .empty {
+    color: #a3a3a3;
+    font-size: 12px;
+    font-style: italic;
+    padding: 12px 0;
+    text-align: center;
+  }
+  footer { margin-top: auto; }
+  .send-button {
+    background-color: #3b82f6;
+    border: none;
+    border-radius: 6px;
+    color: white;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 10px 12px;
+    width: 100%;
+  }
+  .send-button:disabled { opacity: 0.6; cursor: not-allowed; }
+  .privacy {
+    color: #a3a3a3;
+    font-size: 10px;
+    margin: 10px 0 0;
+    text-align: center;
+  }
+`;
+
+function createPanel() {
+  if (!IS_TOP_FRAME) return null;
+  if (panel) return panel;
+
+  const existingHost = document.getElementById('goggles-panel-host');
+  if (existingHost) {
+    existingHost.remove();
+  }
+
+  const host = document.createElement('div');
+  host.id = 'goggles-panel-host';
+  host.style.position = 'fixed';
+  host.style.top = '0';
+  host.style.right = '0';
+  host.style.zIndex = '2147483647';
+  document.body.appendChild(host);
+
+  panelRoot = host.attachShadow({ mode: 'open' });
+  const style = document.createElement('style');
+  style.textContent = PANEL_CSS;
+  panelRoot.appendChild(style);
+  panelRoot.innerHTML += PANEL_HTML;
+  panel = host;
+
+  bindPanelEvents();
+  loadPanelSettings();
+  checkServerHealth();
+  setInterval(checkServerHealth, 5000);
+
+  return panel;
+}
+
+function showPanel() {
+  const el = createPanel();
+  if (el) el.style.display = 'block';
+}
+
+function hidePanel() {
+  if (panel) panel.style.display = 'none';
+}
+
+function togglePanel() {
+  if (!panel || panel.style.display === 'none') {
+    showPanel();
+  } else {
+    hidePanel();
+  }
+}
+
+function bindPanelEvents() {
+  const root = panelRoot;
+  root.getElementById('goggles-toggle-mode').addEventListener('click', toggleAnnotationModeFromPanel);
+  root.getElementById('goggles-save-token').addEventListener('click', saveTokenFromPanel);
+  root.getElementById('goggles-send').addEventListener('click', sendAnnotationsFromPanel);
+}
+
+async function loadPanelSettings() {
+  const stored = await browser.storage.local.get(['gogglesToken']);
+  const tokenInput = panelRoot.getElementById('goggles-token');
+  if (tokenInput) tokenInput.value = stored.gogglesToken ?? '';
+}
+
+async function saveTokenFromPanel() {
+  const tokenInput = panelRoot.getElementById('goggles-token');
+  const feedback = panelRoot.getElementById('goggles-token-feedback');
+  const token = tokenInput.value.trim();
+
+  try {
+    await browser.storage.local.set({ gogglesToken: token });
+    feedback.textContent = 'Token saved.';
+    feedback.className = 'token-feedback success';
+    setTimeout(() => {
+      feedback.textContent = '';
+      feedback.className = 'token-feedback';
+    }, 3000);
+  } catch (error) {
+    feedback.textContent = `Error: ${error.message}`;
+    feedback.className = 'token-feedback error';
+  }
+}
+
+async function toggleAnnotationModeFromPanel() {
+  try {
+    const response = await browser.runtime.sendMessage({ type: 'TOGGLE_ANNOTATION_MODE' });
+    _annotationMode = response.enabled ?? !_annotationMode;
+    updatePanelUI();
+  } catch (error) {
+    console.error('[Goggles] Failed to toggle mode from panel:', error);
+  }
+}
+
+async function sendAnnotationsFromPanel() {
+  const sendButton = panelRoot.getElementById('goggles-send');
+  const status = panelRoot.getElementById('goggles-status');
+  sendButton.disabled = true;
+  sendButton.textContent = 'Sending...';
+
+  const pinsToSend = Array.from(pins.values()).map((entry) => entry.pin);
+  if (pinsToSend.length === 0) {
+    status.textContent = 'No annotations to send';
+    status.className = 'status disconnected';
+    sendButton.disabled = false;
+    sendButton.textContent = 'Send to Kimi Code';
+    return;
+  }
+
+  try {
+    const response = await browser.runtime.sendMessage({ type: 'SEND_ANNOTATIONS', pins: pinsToSend });
+    if (response?.success) {
+      status.textContent = 'Sent and consumed';
+      status.className = 'status connected';
+      pins.clear();
+      updatePanelPinList();
+    } else {
+      throw new Error(response?.error ?? 'Unknown error');
+    }
+  } catch (error) {
+    console.error('[Goggles] Failed to send annotations:', error);
+    status.textContent = `Send failed: ${error.message}`;
+    status.className = 'status disconnected';
+  } finally {
+    sendButton.disabled = false;
+    sendButton.textContent = 'Send to Kimi Code';
+  }
+}
+
+async function checkServerHealth() {
+  if (!panelRoot) return;
+  const status = panelRoot.getElementById('goggles-status');
+  try {
+    const response = await fetch('http://127.0.0.1:8765/api/health');
+    if (response.ok) {
+      status.textContent = 'Server connected';
+      status.className = 'status connected';
+    } else {
+      throw new Error('Health check failed');
+    }
+  } catch {
+    status.textContent = 'Server disconnected';
+    status.className = 'status disconnected';
+  }
+}
+
+function updatePanelUI() {
+  if (!panelRoot) return;
+  const toggle = panelRoot.getElementById('goggles-toggle-mode');
+  toggle.textContent = _annotationMode ? 'Exit Annotation Mode' : 'Enter Annotation Mode';
+  toggle.classList.toggle('active', _annotationMode);
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text ?? '';
+  return div.innerHTML;
+}
+
+function updatePanelPinList() {
+  if (!panelRoot) return;
+  const list = panelRoot.getElementById('goggles-pin-list');
+  list.innerHTML = '';
+
+  if (pins.size === 0) {
+    list.innerHTML = '<li class="empty">No pins yet. Enter annotation mode and click an element.</li>';
+    return;
+  }
+
+  for (const { pin } of pins.values()) {
+    const li = document.createElement('li');
+    li.className = 'pin-item';
+    li.innerHTML = `
+      <div class="pin-header">
+        <span class="pin-number">#${pin.id.replace('pin-', '')}</span>
+        <span class="pin-tag">${pin.element?.tagName ?? '?'}</span>
+      </div>
+      <div class="pin-comment">${escapeHtml(pin.comment) || '<em>No comment</em>'}</div>
+      <div class="pin-selector"><code>${escapeHtml(pin.element?.selector ?? '')}</code></div>
+    `;
+    list.appendChild(li);
+  }
+}
+
+function createOverlay() {
+  if (overlay) return overlay;
+
+  const existing = document.getElementById('goggles-overlay');
+  if (existing) {
+    existing.remove();
+  }
+
+  overlay = document.createElement('div');
+  overlay.id = 'goggles-overlay';
+  overlay.style.position = 'fixed';
+  overlay.style.inset = '0';
+  overlay.style.zIndex = '2147483646';
+  overlay.style.pointerEvents = 'none';
+  overlay.style.backgroundColor = 'transparent';
+
+  highlightBox = document.createElement('div');
+  highlightBox.id = 'goggles-highlight';
+  highlightBox.style.position = 'fixed';
+  highlightBox.style.border = '2px solid #3b82f6';
+  highlightBox.style.backgroundColor = 'rgba(59, 130, 246, 0.1)';
+  highlightBox.style.borderRadius = '3px';
+  highlightBox.style.pointerEvents = 'none';
+  highlightBox.style.display = 'none';
+  overlay.appendChild(highlightBox);
+
+  tagBubble = document.createElement('div');
+  tagBubble.id = 'goggles-tag-bubble';
+  tagBubble.style.position = 'fixed';
+  tagBubble.style.backgroundColor = '#3b82f6';
+  tagBubble.style.color = 'white';
+  tagBubble.style.fontSize = '11px';
+  tagBubble.style.fontFamily = 'monospace';
+  tagBubble.style.padding = '2px 6px';
+  tagBubble.style.borderRadius = '4px';
+  tagBubble.style.pointerEvents = 'none';
+  tagBubble.style.display = 'none';
+  tagBubble.style.whiteSpace = 'nowrap';
+  overlay.appendChild(tagBubble);
+
+  document.body.appendChild(overlay);
+
+  overlay.addEventListener('mousemove', handleMouseMove);
+  overlay.addEventListener('click', handleClick);
+
+  console.log('[Goggles] Overlay created');
+  return overlay;
+}
+
+function getElementAtPoint(x, y) {
+  if (!overlay) return null;
+  overlay.style.pointerEvents = 'none';
+  const element = document.elementFromPoint(x, y);
+  overlay.style.pointerEvents = 'auto';
+  return element;
+}
+
+function getDeepestElementAtPoint(x, y) {
+  let element = getElementAtPoint(x, y);
+  if (!element) return null;
+
+  while (element.shadowRoot) {
+    const shadowElement = element.shadowRoot.elementFromPoint(x, y);
+    if (!shadowElement || shadowElement === element) break;
+    element = shadowElement;
+  }
+
+  return element;
+}
+
+function handleMouseMove(event) {
+  if (!_annotationMode) return;
+
+  const element = getDeepestElementAtPoint(event.clientX, event.clientY);
+  if (!element || element === overlay || element === document.body || element === document.documentElement) {
+    hideHighlight();
+    return;
+  }
+
+  const rect = element.getBoundingClientRect();
+  highlightBox.style.display = 'block';
+  highlightBox.style.left = `${rect.left}px`;
+  highlightBox.style.top = `${rect.top}px`;
+  highlightBox.style.width = `${rect.width}px`;
+  highlightBox.style.height = `${rect.height}px`;
+
+  const selector = generateSelector(element);
+  tagBubble.textContent = `${element.tagName.toLowerCase()}${selector ? ` • ${selector}` : ''}`;
+  tagBubble.style.display = 'block';
+  tagBubble.style.left = `${rect.left}px`;
+  tagBubble.style.top = `${rect.top - tagBubble.offsetHeight - 4}px`;
+}
+
+function hideHighlight() {
+  highlightBox.style.display = 'none';
+  tagBubble.style.display = 'none';
+}
+
+function handleClick(event) {
+  if (!_annotationMode) {
+    console.log('[Goggles] Click ignored, annotation mode off');
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+
+  const element = getDeepestElementAtPoint(event.clientX, event.clientY);
+  if (!element || element === overlay || element === document.body || element === document.documentElement) {
+    console.log('[Goggles] Click ignored, no valid element');
+    return;
+  }
+
+  console.log('[Goggles] Element clicked:', element.tagName);
+  openCommentCard(element, event.clientX, event.clientY);
+}
+
+function getComputedStylesWhitelist(element) {
+  const computed = window.getComputedStyle(element);
+  const styles = {};
+  for (const property of COMPUTED_STYLE_WHITELIST) {
+    const value = computed.getPropertyValue(property);
+    if (value && value !== 'auto' && value !== 'normal' && value !== '0px' && value !== 'rgba(0, 0, 0, 0)') {
+      styles[property] = value;
+    }
+  }
+
+  for (const prop of computed) {
+    if (prop.startsWith('--')) {
+      styles[prop] = computed.getPropertyValue(prop);
+    }
+  }
+
+  return styles;
+}
+
+function captureElementContext(element) {
+  const rect = element.getBoundingClientRect();
+  const attributes = {};
+  for (const attr of element.attributes) {
+    attributes[attr.name] = attr.value;
+  }
+
+  return {
+    selector: generateSelector(element),
+    xpath: generateXPath(element),
+    tagName: element.tagName,
+    textContent: (element.textContent ?? '').trim().slice(0, 200),
+    attributes,
+    computedStyles: getComputedStylesWhitelist(element),
+    boundingBox: {
+      x: Math.round(rect.left),
+      y: Math.round(rect.top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    },
+    domPath: generateDomPath(element),
+    sourceMap: getSourceMapForElement(element),
+  };
+}
+
+function openCommentCard(element, x, y) {
+  if (activeCommentCard) {
+    activeCommentCard.remove();
+  }
+
+  const context = captureElementContext(element);
+  const pinId = `pin-${pins.size + 1}`;
+
+  const card = document.createElement('div');
+  card.className = 'goggles-comment-card';
+  card.style.position = 'fixed';
+  card.style.left = `${Math.min(x + 12, window.innerWidth - 320)}px`;
+  card.style.top = `${Math.min(y + 12, window.innerHeight - 200)}px`;
+  card.style.zIndex = '2147483647';
+  card.style.backgroundColor = '#1a1a1a';
+  card.style.border = '1px solid #333';
+  card.style.borderRadius = '8px';
+  card.style.padding = '12px';
+  card.style.width = '300px';
+  card.style.color = '#e5e5e5';
+  card.style.fontFamily = 'system-ui, sans-serif';
+  card.style.fontSize = '13px';
+  card.style.boxShadow = '0 10px 25px rgba(0,0,0,0.5)';
+
+  card.innerHTML = `
+    <div style="font-weight: 600; margin-bottom: 8px;">${context.tagName.toLowerCase()} • ${context.selector}</div>
+    <textarea class="goggles-comment-input" placeholder="Describe the change..." style="width: 100%; min-height: 60px; background: #0f0f0f; color: #e5e5e5; border: 1px solid #333; border-radius: 4px; padding: 8px; font-size: 13px; resize: vertical;"></textarea>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
+      <select class="goggles-comment-type" style="background: #0f0f0f; color: #e5e5e5; border: 1px solid #333; border-radius: 4px; padding: 4px;">
+        <option value="style">style</option>
+        <option value="content">content</option>
+        <option value="layout">layout</option>
+        <option value="interaction">interaction</option>
+        <option value="other">other</option>
+      </select>
+      <div style="display: flex; gap: 8px;">
+        <button class="goggles-cancel" style="background: transparent; border: 1px solid #333; color: #e5e5e5; border-radius: 4px; padding: 4px 10px; cursor: pointer;">Cancel</button>
+        <button class="goggles-save" style="background: #3b82f6; border: none; color: white; border-radius: 4px; padding: 4px 10px; cursor: pointer;">Save</button>
+      </div>
+    </div>
+  `;
+
+  const textarea = card.querySelector('.goggles-comment-input');
+  const typeSelect = card.querySelector('.goggles-comment-type');
+  card.querySelector('.goggles-cancel').addEventListener('click', () => card.remove());
+  card.querySelector('.goggles-save').addEventListener('click', () => {
+    const comment = textarea.value.trim();
+    const type = typeSelect.value;
+    savePin(pinId, element, context, comment, type);
+    card.remove();
+  });
+
+  document.body.appendChild(card);
+  activeCommentCard = card;
+  textarea.focus();
+}
+
+function savePin(pinId, element, context, comment, type) {
+  const pin = {
+    id: pinId,
+    comment,
+    type,
+    element: context,
+    position: { x: context.boundingBox.x, y: context.boundingBox.y },
+  };
+
+  pins.set(pinId, { element, pin });
+  renderPin(pinId);
+  updatePanelPinList();
+}
+
+function renderPin(pinId) {
+  const { element } = pins.get(pinId);
+  let dot = document.getElementById(`goggles-pin-${pinId}`);
+  if (!dot) {
+    dot = document.createElement('div');
+    dot.id = `goggles-pin-${pinId}`;
+    dot.className = 'goggles-pin';
+    dot.style.position = 'absolute';
+    dot.style.width = '22px';
+    dot.style.height = '22px';
+    dot.style.backgroundColor = '#3b82f6';
+    dot.style.color = 'white';
+    dot.style.borderRadius = '999px';
+    dot.style.display = 'flex';
+    dot.style.alignItems = 'center';
+    dot.style.justifyContent = 'center';
+    dot.style.fontSize = '11px';
+    dot.style.fontWeight = '600';
+    dot.style.zIndex = '2147483647';
+    dot.style.pointerEvents = 'auto';
+    dot.style.cursor = 'pointer';
+    dot.style.boxShadow = '0 2px 6px rgba(0,0,0,0.4)';
+    dot.textContent = pinId.replace('pin-', '');
+    overlay.appendChild(dot);
+  }
+
+  const rect = element.getBoundingClientRect();
+  const number = parseInt(pinId.replace('pin-', ''), 10);
+  const offset = (number - 1) * 10;
+  dot.style.left = `${rect.left + offset}px`;
+  dot.style.top = `${rect.top - 26}px`;
+}
+
+function updateAllPinPositions() {
+  for (const pinId of pins.keys()) {
+    renderPin(pinId);
+  }
+}
+
+function setAnnotationMode(enabled) {
+  _annotationMode = enabled;
+  const el = createOverlay();
+  el.style.pointerEvents = enabled ? 'auto' : 'none';
+  el.style.backgroundColor = enabled ? 'rgba(59, 130, 246, 0.05)' : 'transparent';
+
+  console.log('[Goggles] Annotation mode', enabled ? 'enabled' : 'disabled');
+
+  if (!enabled) {
+    hideHighlight();
+    if (activeCommentCard) {
+      activeCommentCard.remove();
+      activeCommentCard = null;
+    }
+  }
+
+  updatePanelUI();
+}
+
+browser.runtime.onMessage.addListener((message) => {
+  console.log('[Goggles] Content script received:', message.type);
+  if (message.type === 'TOGGLE_PANEL') {
+    togglePanel();
+  }
+  if (message.type === 'SET_ANNOTATION_MODE') {
+    setAnnotationMode(message.enabled);
+  }
+  if (message.type === 'PINS_CLEARED') {
+    for (const pinId of pins.keys()) {
+      const dot = document.getElementById(`goggles-pin-${pinId}`);
+      dot?.remove();
+    }
+    pins.clear();
+    updatePanelPinList();
+  }
+});
+
+window.addEventListener('scroll', updateAllPinPositions);
+window.addEventListener('resize', updateAllPinPositions);
+
+window.addEventListener('beforeunload', (event) => {
+  if (_annotationMode && pins.size > 0) {
+    event.preventDefault();
+    event.returnValue = 'You have unsent annotations. Are you sure you want to leave?';
+  }
+});
+
+try {
+  createOverlay();
+  if (IS_TOP_FRAME) {
+    createPanel();
+    hidePanel();
+  }
+} catch (error) {
+  console.error('[Goggles] Failed to initialize overlay/panel:', error);
+}

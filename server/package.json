@@ -1,0 +1,41 @@
+{
+  "name": "goggles-server",
+  "version": "0.1.0",
+  "description": "Local companion server for the Goggles browser extension.",
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "lint": "eslint src tests",
+    "lint:fix": "eslint src tests --fix",
+    "test": "tsx --test tests/**/*.test.ts",
+    "test:all": "npm run test",
+    "mcp:stdio": "tsx src/mcp-stdio.ts"
+  },
+  "keywords": [
+    "goggles",
+    "annotation",
+    "mcp",
+    "kimi"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "express": "^4.21.2",
+    "sharp": "^0.33.5",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.2",
+    "eslint": "^9.17.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

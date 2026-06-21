@@ -1,0 +1,103 @@
+import express, { type Request, type Response } from 'express';
+import { mkdir, writeFile } from 'fs/promises';
+import { join } from 'path';
+import { config } from './config.js';
+import { authMiddleware } from './auth.js';
+import { processScreenshots } from './screenshot-processor.js';
+import { generatePrompt, type ScreenshotPaths } from './prompt-generator.js';
+import * as sessionStore from './store.js';
+import type { AnnotationSession } from './types.js';
+import { writeLatestSession } from './latest-session.js';
+
+const app = express();
+
+app.use(express.json({ limit: '50mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', version: config.version });
+});
+
+app.use('/api', authMiddleware);
+
+app.post('/api/annotate', async (req: Request, res: Response) => {
+  try {
+    const payload = req.body as AnnotationSession;
+
+    if (!payload.sessionId || !payload.pageUrl || !Array.isArray(payload.annotations)) {
+      res.status(400).json({ error: 'Invalid payload' });
+      return;
+    }
+
+    const sessionId = payload.sessionId;
+    const sessionDir = join(config.workspace, 'sessions', sessionId);
+    await mkdir(sessionDir, { recursive: true });
+
+    const imageWidth = payload.viewport.width;
+    const imageHeight = payload.viewport.height;
+
+    const { globalPath, overlayPath, zones } = await processScreenshots(
+      sessionDir,
+      payload.globalScreenshot,
+      payload.annotatedOverlayScreenshot,
+      payload.annotations,
+      imageWidth,
+      imageHeight
+    );
+
+    const paths: ScreenshotPaths = {
+      global: globalPath,
+      overlay: overlayPath,
+      zones,
+    };
+
+    const prompt = generatePrompt(payload, paths);
+    const promptPath = join(sessionDir, 'prompt.md');
+    await writeFile(promptPath, prompt, 'utf-8');
+
+    const storedSession = {
+      session: payload,
+      promptPath,
+      globalScreenshotPath: globalPath,
+      annotatedOverlayScreenshotPath: overlayPath,
+      zoneScreenshotPaths: Object.fromEntries(zones.map((z) => [z.annotationId, z.path])),
+      consumed: false,
+    };
+    sessionStore.saveSession(sessionId, storedSession);
+
+    await writeLatestSession({
+      sessionId,
+      promptPath,
+      globalScreenshotPath: globalPath,
+      annotatedOverlayScreenshotPath: overlayPath,
+      zoneScreenshotPaths: storedSession.zoneScreenshotPaths,
+      timestamp: payload.timestamp,
+    });
+
+    res.json({ sessionId, status: 'received', path: sessionDir });
+  } catch (error) {
+    console.error('Error processing annotation:', error);
+    res.status(500).json({ error: 'Failed to process annotation' });
+  }
+});
+
+// HTTP MCP server is disabled in favor of stdio MCP. See mcp-stdio.ts.
+
+app.use((err: Error, _req: Request, res: Response, _next: express.NextFunction) => {
+  console.error('Express error handler:', err);
+  res.status(500).json({ error: 'Internal server error', message: err.message });
+});
+
+const server = app.listen(config.port, config.host, () => {
+  console.log(`Goggles server running at http://${config.host}:${config.port}`);
+  console.log(`Workspace: ${config.workspace}`);
+  console.log(`Auth token: ${config.authToken}`);
+});
+
+process.on('SIGINT', () => {
+  console.log('\n[Goggles] Shutting down server...');
+  server.close(() => {
+    process.exit(0);
+  });
+});
+
+export { server };

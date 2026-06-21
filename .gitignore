@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Build output
+server/dist/
+*.tsbuildinfo
+
+# Runtime data
+.atc/
+server/.atc/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test / coverage
+coverage/
+
+# Packaged extension artifacts
+*.zip
+web-ext-artifacts/
