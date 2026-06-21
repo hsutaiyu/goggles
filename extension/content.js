@@ -123,26 +123,7 @@ const PANEL_CSS = `
     box-sizing: border-box;
     overflow-y: auto;
   }
-  #goggles-fab {
-    position: fixed;
-    top: 50%;
-    right: 12px;
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    border: 2px solid #00d4ff;
-    background: #0b0d10;
-    background-size: cover;
-    background-position: center;
-    box-shadow: 0 0 0 2px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.5), 0 0 18px rgba(0, 212, 255, 0.4);
-    cursor: pointer;
-    z-index: 2147483647;
-    padding: 0;
-    box-sizing: border-box;
-    transform: translateY(-50%) scale(1);
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
-  }
-  #goggles-fab:hover { transform: translateY(-50%) scale(1.08); box-shadow: 0 0 0 2px rgba(0,0,0,0.4), 0 6px 22px rgba(0,0,0,0.55), 0 0 26px rgba(0, 212, 255, 0.6); }
+
   header {
     display: flex;
     align-items: center;
@@ -397,7 +378,32 @@ function createFab() {
   const fab = document.createElement('button');
   fab.id = 'goggles-fab';
   fab.title = 'Toggle Goggles panel';
+  fab.style.position = 'fixed';
+  fab.style.top = '50%';
+  fab.style.right = '12px';
+  fab.style.width = '48px';
+  fab.style.height = '48px';
+  fab.style.borderRadius = '50%';
+  fab.style.border = '2px solid #00d4ff';
+  fab.style.backgroundColor = '#0b0d10';
   fab.style.backgroundImage = `url('${browser.runtime.getURL('icons/goggles-cat.png')}')`;
+  fab.style.backgroundSize = 'cover';
+  fab.style.backgroundPosition = 'center';
+  fab.style.boxShadow = '0 0 0 2px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.5), 0 0 18px rgba(0, 212, 255, 0.4)';
+  fab.style.cursor = 'pointer';
+  fab.style.zIndex = '2147483647';
+  fab.style.padding = '0';
+  fab.style.boxSizing = 'border-box';
+  fab.style.transform = 'translateY(-50%) scale(1)';
+  fab.style.transition = 'transform 0.15s ease, box-shadow 0.15s ease';
+  fab.addEventListener('mouseenter', () => {
+    fab.style.transform = 'translateY(-50%) scale(1.08)';
+    fab.style.boxShadow = '0 0 0 2px rgba(0,0,0,0.4), 0 6px 22px rgba(0,0,0,0.55), 0 0 26px rgba(0, 212, 255, 0.6)';
+  });
+  fab.addEventListener('mouseleave', () => {
+    fab.style.transform = 'translateY(-50%) scale(1)';
+    fab.style.boxShadow = '0 0 0 2px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.5), 0 0 18px rgba(0, 212, 255, 0.4)';
+  });
   fab.addEventListener('click', (event) => {
     event.stopPropagation();
     togglePanel();
