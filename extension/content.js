@@ -125,23 +125,24 @@ const PANEL_CSS = `
   }
   #goggles-fab {
     position: fixed;
-    top: calc(50% - 24px);
+    top: 50%;
     right: 12px;
     width: 48px;
     height: 48px;
     border-radius: 50%;
-    border: 1px solid rgba(0, 212, 255, 0.4);
+    border: 2px solid #00d4ff;
     background: #0b0d10;
     background-size: cover;
     background-position: center;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.5), 0 0 14px rgba(0, 212, 255, 0.2);
+    box-shadow: 0 0 0 2px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.5), 0 0 18px rgba(0, 212, 255, 0.4);
     cursor: pointer;
     z-index: 2147483647;
     padding: 0;
     box-sizing: border-box;
+    transform: translateY(-50%) scale(1);
     transition: transform 0.15s ease, box-shadow 0.15s ease;
   }
-  #goggles-fab:hover { transform: scale(1.06); box-shadow: 0 6px 20px rgba(0,0,0,0.55), 0 0 18px rgba(0, 212, 255, 0.35); }
+  #goggles-fab:hover { transform: translateY(-50%) scale(1.08); box-shadow: 0 0 0 2px rgba(0,0,0,0.4), 0 6px 22px rgba(0,0,0,0.55), 0 0 26px rgba(0, 212, 255, 0.6); }
   header {
     display: flex;
     align-items: center;
@@ -349,7 +350,7 @@ function createPanel() {
   host.style.position = 'fixed';
   host.style.top = '0';
   host.style.right = '0';
-  host.style.zIndex = '2147483647';
+  host.style.zIndex = '2147483646';
   document.body.appendChild(host);
 
   panelRoot = host.attachShadow({ mode: 'open' });
@@ -402,6 +403,7 @@ function createFab() {
   });
 
   document.body.appendChild(fab);
+  console.log('[Goggles] FAB created at', fab.getBoundingClientRect());
 }
 
 function bindPanelEvents() {
