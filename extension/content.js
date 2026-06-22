@@ -105,9 +105,8 @@ const PANEL_CSS = `
   }
   #goggles-panel {
     position: fixed;
-    top: 50%;
-    right: 68px;
-    transform: translateY(-50%);
+    top: 0;
+    right: 0;
     width: 240px;
     max-height: 50vh;
     min-height: 220px;
@@ -359,6 +358,7 @@ function showPanel() {
   if (el) el.style.display = 'block';
   if (!fab) createFab();
   if (fab) fab.style.display = 'block';
+  positionPanel();
 }
 
 function hidePanel() {
@@ -366,8 +366,28 @@ function hidePanel() {
 }
 
 function closePanel() {
+  setAnnotationMode(false);
   hidePanel();
   if (fab) fab.style.display = 'none';
+  if (overlay) overlay.style.display = 'none';
+}
+
+function positionPanel() {
+  if (!panel || !panelRoot || !fab) return;
+  const fabRect = fab.getBoundingClientRect();
+  const panelEl = panelRoot.getElementById('goggles-panel');
+  if (!panelEl) return;
+
+  const gap = 8;
+  const panelRect = panelEl.getBoundingClientRect();
+  const right = window.innerWidth - fabRect.left + gap;
+  let top = fabRect.top + fabRect.height / 2 - panelRect.height / 2;
+  const minTop = 12;
+  const maxTop = window.innerHeight - panelRect.height - 12;
+  top = Math.max(minTop, Math.min(top, maxTop));
+
+  panelEl.style.right = `${right}px`;
+  panelEl.style.top = `${top}px`;
 }
 
 function togglePanel() {
@@ -408,15 +428,68 @@ function createFab() {
   fab.style.boxSizing = 'border-box';
   fab.style.transform = 'translateY(-50%) scale(1)';
   fab.style.transition = 'transform 0.15s ease, box-shadow 0.15s ease';
+
+  let isDragging = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let startRight = 0;
+  let startTop = 0;
+  const dragThreshold = 5;
+
   fab.addEventListener('mouseenter', () => {
-    fab.style.transform = 'translateY(-50%) scale(1.08)';
+    if (isDragging) return;
+    fab.style.transform = fab.style.transform.includes('translateY(-50%)')
+      ? 'translateY(-50%) scale(1.08)'
+      : 'scale(1.08)';
     fab.style.boxShadow = '0 0 0 1px rgba(0,0,0,0.4), 0 6px 20px rgba(0,0,0,0.55), 0 0 22px rgba(0, 212, 255, 0.55)';
   });
   fab.addEventListener('mouseleave', () => {
-    fab.style.transform = 'translateY(-50%) scale(1)';
+    if (isDragging) return;
+    fab.style.transform = fab.style.transform.includes('translateY(-50%)')
+      ? 'translateY(-50%) scale(1)'
+      : 'scale(1)';
     fab.style.boxShadow = '0 0 0 1px rgba(0,0,0,0.4), 0 4px 14px rgba(0,0,0,0.5), 0 0 14px rgba(0, 212, 255, 0.35)';
   });
+
+  function onMouseMove(event) {
+    if (!isDragging) return;
+    const dx = event.clientX - dragStartX;
+    const dy = event.clientY - dragStartY;
+    const size = 48;
+    const maxRight = window.innerWidth - size;
+    const maxTop = window.innerHeight - size;
+    const rawRight = startRight - dx;
+    const rawTop = startTop + dy;
+    fab.style.right = `${Math.max(0, Math.min(rawRight, maxRight))}px`;
+    fab.style.top = `${Math.max(0, Math.min(rawTop, maxTop))}px`;
+    fab.style.transform = 'scale(1)';
+    positionPanel();
+  }
+
+  function onMouseUp() {
+    if (!isDragging) return;
+    isDragging = false;
+    fab.style.transition = 'transform 0.15s ease, box-shadow 0.15s ease';
+    window.removeEventListener('mousemove', onMouseMove);
+    window.removeEventListener('mouseup', onMouseUp);
+  }
+
+  fab.addEventListener('mousedown', (event) => {
+    isDragging = true;
+    dragStartX = event.clientX;
+    dragStartY = event.clientY;
+    const rect = fab.getBoundingClientRect();
+    startRight = window.innerWidth - rect.right;
+    startTop = rect.top;
+    fab.style.transition = 'none';
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  });
+
   fab.addEventListener('click', (event) => {
+    if (Math.abs(event.clientX - dragStartX) > dragThreshold || Math.abs(event.clientY - dragStartY) > dragThreshold) {
+      return;
+    }
     event.stopPropagation();
     togglePanel();
   });
@@ -834,6 +907,7 @@ function updateAllPinPositions() {
 function setAnnotationMode(enabled) {
   _annotationMode = enabled;
   const el = createOverlay();
+  el.style.display = 'block';
   el.style.pointerEvents = enabled ? 'auto' : 'none';
   el.style.backgroundColor = enabled ? 'rgba(59, 130, 246, 0.05)' : 'transparent';
 
@@ -869,7 +943,22 @@ browser.runtime.onMessage.addListener((message) => {
 });
 
 window.addEventListener('scroll', updateAllPinPositions);
-window.addEventListener('resize', updateAllPinPositions);
+window.addEventListener('resize', () => {
+  updateAllPinPositions();
+  clampFab();
+});
+
+function clampFab() {
+  if (!fab || fab.style.display === 'none') return;
+  const size = 48;
+  const currentRight = parseFloat(fab.style.right) || 0;
+  const currentTop = parseFloat(fab.style.top) || 0;
+  const maxRight = window.innerWidth - size;
+  const maxTop = window.innerHeight - size;
+  fab.style.right = `${Math.max(0, Math.min(currentRight, maxRight))}px`;
+  fab.style.top = `${Math.max(0, Math.min(currentTop, maxTop))}px`;
+  positionPanel();
+}
 
 window.addEventListener('beforeunload', (event) => {
   if (_annotationMode && pins.size > 0) {

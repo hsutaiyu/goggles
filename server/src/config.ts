@@ -26,5 +26,5 @@ export const config: GogglesConfig = {
   host: '127.0.0.1',
   workspace: resolve(getEnvString('GOGGLES_WORKSPACE', '.atc')),
   authToken: getEnvString('GOGGLES_AUTH_TOKEN', randomBytes(32).toString('hex')),
-  version: '1.0.0',
+  version: '1.5.0',
 };

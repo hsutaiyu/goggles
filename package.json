@@ -1,6 +1,6 @@
 {
   "name": "goggles",
-  "version": "1.0.0",
+  "version": "1.5.0",
   "description": "Visual webpage annotations for Kimi Code CLI.",
   "private": true,
   "type": "module",
