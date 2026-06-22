@@ -67,10 +67,8 @@ const PANEL_HTML = `
   <div id="goggles-panel">
     <header>
       <div class="logo" style="background-image: url('${browser.runtime.getURL('icons/goggles-cat.png')}')"></div>
-      <div class="brand">
-        <h1>GOGGLES</h1>
-        <span id="goggles-status" class="status disconnected">offline</span>
-      </div>
+      <div class="brand"><h1>GOGGLES</h1></div>
+      <span id="goggles-status" class="status disconnected">offline</span>
       <button id="goggles-close-panel" class="close-button" title="Close">×</button>
     </header>
     <button id="goggles-toggle-mode" class="mode-toggle">Enter Annotation Mode</button>
@@ -141,15 +139,20 @@ const PANEL_CSS = `
     box-shadow: 0 0 12px rgba(0, 212, 255, 0.25);
   }
   .close-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
     background: transparent;
     border: 1px solid rgba(255,255,255,0.12);
     border-radius: 6px;
     color: #8b949e;
     cursor: pointer;
-    font-size: 16px;
+    font-size: 15px;
     line-height: 1;
-    padding: 2px 6px;
-    margin-left: auto;
+    padding: 0;
+    margin-left: 6px;
   }
   .close-button:hover { color: #f0f6fc; border-color: rgba(255,255,255,0.25); }
   .brand { display: flex; flex-direction: column; gap: 1px; flex: 1; }
@@ -161,6 +164,7 @@ const PANEL_CSS = `
     color: #f0f6fc;
   }
   .status {
+    display: inline-block;
     border-radius: 999px;
     font-size: 9px;
     font-weight: 700;
