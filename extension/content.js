@@ -823,6 +823,7 @@ function openCommentCard(element, x, y) {
     <textarea class="goggles-comment-input" placeholder="Describe the change..." style="width: 100%; min-height: 60px; background: #0f0f0f; color: #e5e5e5; border: 1px solid #333; border-radius: 4px; padding: 8px; font-size: 13px; resize: vertical;"></textarea>
     <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
       <select class="goggles-comment-type" style="background: #0f0f0f; color: #e5e5e5; border: 1px solid #333; border-radius: 4px; padding: 4px;">
+        <option value="general" selected>general</option>
         <option value="style">style</option>
         <option value="content">content</option>
         <option value="layout">layout</option>
