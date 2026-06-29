@@ -865,7 +865,17 @@ async function sendAnnotationsFromPanel() {
       updatePanelPinList();
       if (response.sessionId) {
         setResponseLoading(response.sessionId);
-        browser.runtime.sendMessage({ type: 'START_RESPONSE_POLL', sessionId: response.sessionId });
+        browser.runtime
+          .sendMessage({ type: 'START_RESPONSE_POLL', sessionId: response.sessionId })
+          .then((pollResult) => {
+            if (pollResult?.started === false) {
+              setResponseError(`couldn't start response polling: ${pollResult.error}`);
+            }
+          })
+          .catch((error) => {
+            console.error('[Goggles] Failed to start response poll:', error);
+            setResponseError(`couldn't start response polling: ${error.message}`);
+          });
       }
     } else {
       throw new Error(response?.error ?? 'Unknown error');

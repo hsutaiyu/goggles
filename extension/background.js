@@ -114,10 +114,16 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === 'START_RESPONSE_POLL') {
-      const tabId = sender.tab?.id;
-      if (!tabId) return;
-      startResponsePoll(tabId, message.sessionId);
-      sendResponse({ started: true });
+      try {
+        const tabId = sender.tab?.id;
+        if (!tabId) return;
+        console.log('[Goggles] Starting response poll for session', message.sessionId, 'on tab', tabId);
+        startResponsePoll(tabId, message.sessionId);
+        sendResponse({ started: true });
+      } catch (error) {
+        console.error('[Goggles] Failed to start response poll:', error);
+        sendResponse({ started: false, error: error.message });
+      }
       return;
     }
 

@@ -430,6 +430,7 @@ async function spawnKimi(
   }
 
   logger.log(`Spawning: kimi ${args.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`);
+  logger.log(`Working directory for Kimi: ${resolve(options.workDir)}`);
 
   if (options.dryRun) {
     logger.log('Dry run: skipping spawn');
@@ -542,6 +543,8 @@ async function runWatcher(options: WatcherOptions, logger: Logger): Promise<void
         : options;
       if (latest.workDir) {
         logger.log(`Using project directory: ${resolve(latest.workDir)}`);
+      } else {
+        logger.log('Using default project directory');
       }
 
       const exitCode = await spawnKimi(sessionId, latest.sessionId, sessionOptions, logger);

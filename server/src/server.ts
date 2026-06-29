@@ -30,6 +30,8 @@ app.post('/api/annotate', async (req: Request, res: Response) => {
     }
 
     const sessionId = payload.sessionId;
+    console.log(`[Goggles] Received annotations for session ${sessionId}${payload.workDir ? ` (workDir: ${payload.workDir})` : ''}`);
+
     const sessionDir = join(config.workspace, 'sessions', sessionId);
     await mkdir(sessionDir, { recursive: true });
 
