@@ -1,6 +1,7 @@
 import express, { type Request, type Response } from 'express';
+import { exec } from 'child_process';
 import { mkdir, readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { join, resolve } from 'path';
 import { config } from './config.js';
 import { authMiddleware } from './auth.js';
 import { processScreenshots } from './screenshot-processor.js';
@@ -70,6 +71,7 @@ app.post('/api/annotate', async (req: Request, res: Response) => {
       globalScreenshotPath: globalPath,
       annotatedOverlayScreenshotPath: overlayPath,
       zoneScreenshotPaths: storedSession.zoneScreenshotPaths,
+      workDir: payload.workDir,
       timestamp: payload.timestamp,
     });
 
@@ -78,6 +80,34 @@ app.post('/api/annotate', async (req: Request, res: Response) => {
     console.error('Error processing annotation:', error);
     res.status(500).json({ error: 'Failed to process annotation' });
   }
+});
+
+app.post('/api/pick-directory', async (_req: Request, res: Response) => {
+  const scriptLines = [
+    'try',
+    '  set chosenFolder to choose folder with prompt "Select the project directory for this annotation batch"',
+    '  return POSIX path of chosenFolder',
+    'on error',
+    '  return "__CANCELLED__"',
+    'end try',
+  ];
+  const args = scriptLines.map((line) => `-e ${JSON.stringify(line)}`).join(' ');
+
+  exec(`osascript ${args}`, (error, stdout) => {
+    if (error) {
+      console.error('Folder picker failed:', error);
+      res.status(500).json({ error: 'Failed to open folder picker' });
+      return;
+    }
+
+    const trimmed = stdout.trim();
+    if (trimmed === '__CANCELLED__') {
+      res.json({ cancelled: true });
+      return;
+    }
+
+    res.json({ path: resolve(trimmed) });
+  });
 });
 
 app.post('/api/clear', async (_req: Request, res: Response) => {

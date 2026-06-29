@@ -72,6 +72,6 @@ ${annotationSections}
 
 ## Your move
 
-Here's what I noticed on the page. Each note has a screenshot and element details. Make the changes I asked for, or answer my question. If a selector looks ambiguous, use the text, DOM path, XPath, or screenshot to pin down the right element.
+Here's what I noticed on the page. Each note has a screenshot and element details. Make the changes I asked for, or answer my question. If a selector looks ambiguous, use the text, DOM path, XPath, or screenshot to pin down the right element.${session.workDir ? `\n\n**Scope:** Only read and modify files inside the project directory: \`${session.workDir}\`. Do not create, edit, or delete files outside this directory.` : ''}
 `;
 }

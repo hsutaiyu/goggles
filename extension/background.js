@@ -96,7 +96,13 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'SEND_ANNOTATIONS') {
       const tabId = sender.tab?.id;
       if (!tabId) return;
-      const result = await sendAnnotationsToServer(tabId, message.pins);
+      const result = await sendAnnotationsToServer(tabId, message.pins, message.workDir);
+      sendResponse(result);
+      return;
+    }
+
+    if (message.type === 'PICK_DIRECTORY') {
+      const result = await pickDirectoryOnServer();
       sendResponse(result);
       return;
     }
@@ -151,12 +157,39 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
-async function sendAnnotationsToServer(tabId, pins) {
+async function pickDirectoryOnServer() {
+  try {
+    const { gogglesToken } = await browser.storage.local.get(['gogglesToken']);
+    if (!gogglesToken) {
+      return { success: false, error: 'no server token set. paste it in the sidebar.' };
+    }
+
+    const response = await fetch('http://127.0.0.1:8765/api/pick-directory', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${gogglesToken}` },
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      if (response.status === 401) {
+        return { success: false, error: "that token didn't work. grab the current one from the server console and paste it in." };
+      }
+      return { success: false, error: `Server error ${response.status}: ${errorText}` };
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error('[Goggles] Failed to pick directory:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+async function sendAnnotationsToServer(tabId, pins, workDir) {
   if (!Array.isArray(pins) || pins.length === 0) {
     return { success: false, error: 'no pins to send yet' };
   }
 
-  console.log('[Goggles] Sending', pins.length, 'pins from tab', tabId);
+  console.log('[Goggles] Sending', pins.length, 'pins from tab', tabId, 'workDir:', workDir);
 
   try {
     const tab = await browser.tabs.get(tabId);
@@ -180,6 +213,7 @@ async function sendAnnotationsToServer(tabId, pins) {
       viewport: size,
       userAgent: navigator.userAgent,
       annotations: pins,
+      workDir,
       globalScreenshot,
       annotatedOverlayScreenshot,
     };

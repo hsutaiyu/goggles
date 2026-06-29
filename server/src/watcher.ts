@@ -537,7 +537,14 @@ async function runWatcher(options: WatcherOptions, logger: Logger): Promise<void
         logger.log('Starting a new Kimi session for this annotation batch');
       }
 
-      const exitCode = await spawnKimi(sessionId, latest.sessionId, options, logger);
+      const sessionOptions = latest.workDir
+        ? { ...options, workDir: latest.workDir }
+        : options;
+      if (latest.workDir) {
+        logger.log(`Using project directory: ${resolve(latest.workDir)}`);
+      }
+
+      const exitCode = await spawnKimi(sessionId, latest.sessionId, sessionOptions, logger);
 
       if (exitCode === 0) {
         processed.add(latest.sessionId);

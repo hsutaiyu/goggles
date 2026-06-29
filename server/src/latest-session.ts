@@ -8,6 +8,7 @@ export interface LatestSessionInfo {
   globalScreenshotPath?: string;
   annotatedOverlayScreenshotPath?: string;
   zoneScreenshotPaths: Record<string, string>;
+  workDir?: string;
   timestamp: string;
 }
 

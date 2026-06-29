@@ -80,6 +80,11 @@ const PANEL_HTML = `
         <button id="goggles-save-token" title="save">→</button>
       </div>
       <div id="goggles-token-feedback" class="token-feedback"></div>
+      <div class="workdir-row">
+        <input id="goggles-workdir" type="text" placeholder="project directory" />
+        <button id="goggles-pick-workdir" title="Pick folder">⋯</button>
+      </div>
+      <div id="goggles-workdir-feedback" class="token-feedback"></div>
       <button id="goggles-clear-session" class="clear-session-button" title="Delete local screenshots">clean up screenshots</button>
     </section>
     <section class="pins">
@@ -227,6 +232,30 @@ const PANEL_CSS = `
     padding: 0 9px;
   }
   .token-row button:hover { background: rgba(0, 212, 255, 0.18); }
+  .workdir-row { display: flex; gap: 6px; margin-top: 8px; }
+  .workdir-row input {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 6px;
+    color: #e6edf3;
+    flex: 1;
+    font-family: inherit;
+    font-size: 11px;
+    padding: 7px 8px;
+  }
+  .workdir-row input:focus { outline: none; border-color: rgba(0, 212, 255, 0.6); }
+  .workdir-row button {
+    background: rgba(0, 212, 255, 0.1);
+    border: 1px solid rgba(0, 212, 255, 0.35);
+    border-radius: 6px;
+    color: #00d4ff;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    padding: 0 9px;
+  }
+  .workdir-row button:hover { background: rgba(0, 212, 255, 0.18); }
   .token-feedback {
     font-size: 10px;
     margin-top: 5px;
@@ -690,15 +719,19 @@ function bindPanelEvents() {
   const root = panelRoot;
   root.getElementById('goggles-toggle-mode').addEventListener('click', toggleAnnotationModeFromPanel);
   root.getElementById('goggles-save-token').addEventListener('click', saveTokenFromPanel);
+  root.getElementById('goggles-pick-workdir').addEventListener('click', pickWorkDirFromPanel);
+  root.getElementById('goggles-workdir').addEventListener('change', saveWorkDirFromPanel);
   root.getElementById('goggles-clear-session').addEventListener('click', clearSessionFromPanel);
   root.getElementById('goggles-send').addEventListener('click', sendAnnotationsFromPanel);
   root.getElementById('goggles-close-panel').addEventListener('click', closePanel);
 }
 
 async function loadPanelSettings() {
-  const stored = await browser.storage.local.get(['gogglesToken']);
+  const stored = await browser.storage.local.get(['gogglesToken', 'gogglesWorkDir']);
   const tokenInput = panelRoot.getElementById('goggles-token');
   if (tokenInput) tokenInput.value = stored.gogglesToken ?? '';
+  const workDirInput = panelRoot.getElementById('goggles-workdir');
+  if (workDirInput) workDirInput.value = stored.gogglesWorkDir ?? '';
 }
 
 async function saveTokenFromPanel() {
@@ -717,6 +750,50 @@ async function saveTokenFromPanel() {
   } catch (error) {
     feedback.textContent = `couldn't save token: ${error.message}`;
     feedback.className = 'token-feedback error';
+  }
+}
+
+async function saveWorkDirFromPanel() {
+  const workDirInput = panelRoot.getElementById('goggles-workdir');
+  const workDir = workDirInput.value.trim();
+  try {
+    await browser.storage.local.set({ gogglesWorkDir: workDir });
+  } catch (error) {
+    console.error('[Goggles] Failed to save workDir:', error);
+  }
+}
+
+async function pickWorkDirFromPanel() {
+  const input = panelRoot.getElementById('goggles-workdir');
+  const feedback = panelRoot.getElementById('goggles-workdir-feedback');
+  const button = panelRoot.getElementById('goggles-pick-workdir');
+  button.disabled = true;
+
+  try {
+    const response = await browser.runtime.sendMessage({ type: 'PICK_DIRECTORY' });
+    if (response?.cancelled) {
+      feedback.textContent = 'cancelled';
+      feedback.className = 'token-feedback';
+    } else if (response?.success === false) {
+      throw new Error(response.error ?? 'Unknown error');
+    } else if (response?.path) {
+      input.value = response.path;
+      await browser.storage.local.set({ gogglesWorkDir: response.path });
+      feedback.textContent = 'folder selected';
+      feedback.className = 'token-feedback success';
+    } else {
+      throw new Error('No directory returned');
+    }
+  } catch (error) {
+    console.error('[Goggles] Failed to pick directory:', error);
+    feedback.textContent = `couldn't pick folder: ${error.message}`;
+    feedback.className = 'token-feedback error';
+  } finally {
+    button.disabled = false;
+    setTimeout(() => {
+      feedback.textContent = '';
+      feedback.className = 'token-feedback';
+    }, 3000);
   }
 }
 
@@ -776,8 +853,11 @@ async function sendAnnotationsFromPanel() {
     return;
   }
 
+  const workDirInput = panelRoot.getElementById('goggles-workdir');
+  const workDir = workDirInput?.value?.trim() || undefined;
+
   try {
-    const response = await browser.runtime.sendMessage({ type: 'SEND_ANNOTATIONS', pins: pinsToSend });
+    const response = await browser.runtime.sendMessage({ type: 'SEND_ANNOTATIONS', pins: pinsToSend, workDir });
     if (response?.success) {
       status.textContent = 'sent!';
       status.className = 'status connected';

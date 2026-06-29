@@ -44,6 +44,7 @@ export interface AnnotationSession {
   viewport: Viewport;
   userAgent: string;
   annotations: Annotation[];
+  workDir?: string;
   globalScreenshot?: string; // base64
   annotatedOverlayScreenshot?: string; // base64
 }
