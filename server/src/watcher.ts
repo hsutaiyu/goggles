@@ -1,6 +1,8 @@
 import { spawn } from 'child_process';
+import { createHash } from 'crypto';
 import { appendFileSync } from 'fs';
 import { mkdir, readFile, writeFile } from 'fs/promises';
+import { homedir } from 'os';
 import { join, resolve } from 'path';
 import { config } from './config.js';
 import type { LatestSessionInfo } from './latest-session.js';
@@ -63,6 +65,49 @@ function updateParenDepth(line: string, depth: number): number {
     }
   }
   return Math.max(0, depth);
+}
+
+function md5(value: string): string {
+  return createHash('md5').update(value, 'utf8').digest('hex');
+}
+
+interface ContextEntry {
+  role?: string;
+  content?: Array<{ type: string; text?: string; think?: string }> | string;
+}
+
+async function extractFinalResponseFromContext(
+  logContent: string,
+  workDir: string,
+): Promise<string | undefined> {
+  const sessionMatch = logContent.match(/To resume this session: kimi -r ([a-f0-9-]+)/);
+  if (!sessionMatch) return undefined;
+  const sessionId = sessionMatch[1];
+
+  const sessionDir = join(homedir(), '.kimi', 'sessions', md5(resolve(workDir)), sessionId);
+  const contextPath = join(sessionDir, 'context.jsonl');
+
+  try {
+    const contextContent = await readFile(contextPath, 'utf-8');
+    const lines = contextContent.trim().split('\n');
+    let lastText: string | undefined;
+    for (const line of lines) {
+      const entry = JSON.parse(line) as ContextEntry;
+      if (entry.role !== 'assistant' || !entry.content) continue;
+      if (typeof entry.content === 'string') {
+        lastText = entry.content;
+        continue;
+      }
+      for (const part of entry.content) {
+        if (part.type === 'text' && part.text) {
+          lastText = part.text;
+        }
+      }
+    }
+    return lastText;
+  } catch {
+    return undefined;
+  }
 }
 
 function findBlockEnd(content: string, startIdx: number): number {
@@ -437,15 +482,21 @@ async function spawnKimi(
       if (code === 0) {
         try {
           const logContent = await readFile(fullLogPath, 'utf-8');
-          const finalText = extractLastTextPart(logContent);
+          const finalText =
+            (await extractFinalResponseFromContext(logContent, options.workDir)) ??
+            extractLastTextPart(logContent);
           if (finalText && finalText.trim()) {
             const responsePath = join(options.workspace, `response-${gogglesSessionId}.md`);
             await writeFile(responsePath, finalText.trim(), 'utf-8');
             logger.log(`Response written to ${responsePath}`);
+          } else {
+            logger.error(`Could not extract a final response for session ${gogglesSessionId}`);
           }
-        } catch {
-          // ignore read/parsing failures
+        } catch (error) {
+          logger.error(`Failed to extract response for session ${gogglesSessionId}: ${(error as Error).message}`);
         }
+      } else {
+        logger.error(`Kimi exited with code ${code ?? 'unknown'} for session ${gogglesSessionId}; response not written`);
       }
 
       resolve(code);

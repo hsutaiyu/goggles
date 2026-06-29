@@ -50,7 +50,7 @@ export function generatePrompt(session: AnnotationSession, paths: ScreenshotPath
     })
     .join('\n\n---\n\n');
 
-  return `# Visual Context: ${session.pageTitle}
+  return `# What I'm looking at: ${session.pageTitle}
 
 **Page URL**: ${session.pageUrl}
 **Viewport**: ${session.viewport.width}x${session.viewport.height}
@@ -70,8 +70,8 @@ ${annotationSections}
 
 ---
 
-## Instructions
+## Your move
 
-You are an AI assistant working with visual context from a webpage. Each annotation above includes a user note, element details, and a reference screenshot. Use this context to answer the user's question, explain the UI, or make the requested changes. If a selector is ambiguous, use the element text content, DOM path, XPath, and screenshot to identify the correct element. Keep changes minimal and verify they render correctly.
+Here's what I noticed on the page. Each note has a screenshot and element details. Make the changes I asked for, or answer my question. If a selector looks ambiguous, use the text, DOM path, XPath, or screenshot to pin down the right element.
 `;
 }

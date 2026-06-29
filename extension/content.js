@@ -70,39 +70,39 @@ const PANEL_HTML = `
     <header>
       <div class="logo" style="background-image: url('${browser.runtime.getURL('icons/goggles.png')}')"></div>
       <div class="brand"><h1>GOGGLES</h1></div>
-      <span id="goggles-status" class="status disconnected">offline</span>
+      <span id="goggles-status" class="status disconnected">napping</span>
       <button id="goggles-close-panel" class="close-button" title="Close">×</button>
     </header>
-    <button id="goggles-toggle-mode" class="mode-toggle">Enter Annotation Mode</button>
+    <button id="goggles-toggle-mode" class="mode-toggle">start tagging</button>
     <section class="settings">
       <div class="token-row">
-        <input id="goggles-token" type="password" placeholder="Token" />
-        <button id="goggles-save-token" title="Save token">→</button>
+        <input id="goggles-token" type="password" placeholder="paste token here" />
+        <button id="goggles-save-token" title="save">→</button>
       </div>
       <div id="goggles-token-feedback" class="token-feedback"></div>
-      <button id="goggles-clear-session" class="clear-session-button" title="Delete local screenshots">Clear local screenshots</button>
+      <button id="goggles-clear-session" class="clear-session-button" title="Delete local screenshots">clean up screenshots</button>
     </section>
     <section class="pins">
       <div class="pins-header">
-        <h2>Pins</h2>
+        <h2>dropped pins</h2>
         <span id="goggles-pin-count" class="pin-count">0</span>
       </div>
       <ul id="goggles-pin-list">
-        <li class="empty">No pins yet.</li>
+        <li class="empty">nothing pinned yet — click something!</li>
       </ul>
     </section>
     <section class="response">
       <div class="response-header">
-        <h2>Agent</h2>
-        <span id="goggles-response-status" class="response-status idle">idle</span>
+        <h2>agent</h2>
+        <span id="goggles-response-status" class="response-status idle">waiting</span>
       </div>
       <div id="goggles-response-window" class="response-window">
-        <div class="response-empty">Responses will appear here after you send annotations.</div>
+        <div class="response-empty">your AI buddy's responses will show up here.</div>
       </div>
     </section>
     <footer>
-      <button id="goggles-send" class="send-button">Send</button>
-      <p class="privacy">Local-only screenshots. Avoid sensitive pages.</p>
+      <button id="goggles-send" class="send-button">send</button>
+      <p class="privacy">screenshots stay on your computer, but avoid sensitive pages, 'kay?</p>
     </footer>
   </div>
 `;
@@ -708,14 +708,14 @@ async function saveTokenFromPanel() {
 
   try {
     await browser.storage.local.set({ gogglesToken: token });
-    feedback.textContent = 'Token saved.';
+    feedback.textContent = 'token saved';
     feedback.className = 'token-feedback success';
     setTimeout(() => {
       feedback.textContent = '';
       feedback.className = 'token-feedback';
     }, 3000);
   } catch (error) {
-    feedback.textContent = `Error: ${error.message}`;
+    feedback.textContent = `couldn't save token: ${error.message}`;
     feedback.className = 'token-feedback error';
   }
 }
@@ -730,7 +730,7 @@ async function clearSessionFromPanel() {
   try {
     const response = await browser.runtime.sendMessage({ type: 'CLEAR_SESSION' });
     if (response?.success) {
-      feedback.textContent = 'Local screenshots cleared.';
+      feedback.textContent = 'screenshots cleared';
       feedback.className = 'token-feedback success';
       clearResponse();
       browser.runtime.sendMessage({ type: 'STOP_RESPONSE_POLL' });
@@ -739,7 +739,7 @@ async function clearSessionFromPanel() {
     }
   } catch (error) {
     console.error('[Goggles] Failed to clear session:', error);
-    feedback.textContent = `Clear failed: ${error.message}`;
+    feedback.textContent = `couldn't clear: ${error.message}`;
     feedback.className = 'token-feedback error';
   } finally {
     button.disabled = false;
@@ -765,21 +765,21 @@ async function sendAnnotationsFromPanel() {
   const sendButton = panelRoot.getElementById('goggles-send');
   const status = panelRoot.getElementById('goggles-status');
   sendButton.disabled = true;
-  sendButton.textContent = 'Sending...';
+  sendButton.textContent = 'sending...';
 
   const pinsToSend = Array.from(pins.values()).map((entry) => entry.pin);
   if (pinsToSend.length === 0) {
-    status.textContent = 'No annotations to send';
+    status.textContent = 'no pins to send yet';
     status.className = 'status disconnected';
     sendButton.disabled = false;
-    sendButton.textContent = 'Send';
+    sendButton.textContent = 'send';
     return;
   }
 
   try {
     const response = await browser.runtime.sendMessage({ type: 'SEND_ANNOTATIONS', pins: pinsToSend });
     if (response?.success) {
-      status.textContent = 'Sent';
+      status.textContent = 'sent!';
       status.className = 'status connected';
       pins.clear();
       updatePanelPinList();
@@ -792,7 +792,7 @@ async function sendAnnotationsFromPanel() {
     }
   } catch (error) {
     console.error('[Goggles] Failed to send annotations:', error);
-    status.textContent = `Send failed: ${error.message}`;
+    status.textContent = `couldn't send: ${error.message}`;
     status.className = 'status disconnected';
   } finally {
     sendButton.disabled = false;
@@ -820,7 +820,7 @@ async function checkServerHealth() {
 function updatePanelUI() {
   if (!panelRoot) return;
   const toggle = panelRoot.getElementById('goggles-toggle-mode');
-  toggle.textContent = _annotationMode ? 'Exit Annotation Mode' : 'Enter Annotation Mode';
+  toggle.textContent = _annotationMode ? 'done' : 'start tagging';
   toggle.classList.toggle('active', _annotationMode);
 }
 
@@ -968,7 +968,7 @@ function updatePanelPinList() {
         <span class="pin-number">#${pin.id.replace('pin-', '')}</span>
         <span class="pin-tag">${pin.element?.tagName ?? '?'}</span>
       </div>
-      <div class="pin-comment">${escapeHtml(pin.comment) || '<em>No comment</em>'}</div>
+      <div class="pin-comment">${escapeHtml(pin.comment) || '<em>no note</em>'}</div>
       <div class="pin-selector"><code>${escapeHtml(pin.element?.selector ?? '')}</code></div>
     `;
     list.appendChild(li);
@@ -983,6 +983,13 @@ function setResponseStatus(state, label) {
   status.textContent = label;
 }
 
+const RESPONSE_STATUS_LABELS = {
+  idle: 'waiting',
+  loading: 'working',
+  ready: 'done',
+  error: 'oops',
+};
+
 function setResponseLoading(sessionId) {
   responseSessionId = sessionId;
   if (!panelRoot) return;
@@ -990,32 +997,32 @@ function setResponseLoading(sessionId) {
   windowEl.innerHTML = `
     <div class="response-loading">
       <div class="response-spinner"></div>
-      <span>Agent is working on your annotations...</span>
+      <span>thinking about your notes...</span>
     </div>
   `;
-  setResponseStatus('loading', 'working');
+  setResponseStatus('loading', RESPONSE_STATUS_LABELS.loading);
 }
 
 function setResponseContent(content) {
   if (!panelRoot) return;
   const windowEl = panelRoot.getElementById('goggles-response-window');
   windowEl.innerHTML = renderMarkdown(content);
-  setResponseStatus('ready', 'ready');
+  setResponseStatus('ready', RESPONSE_STATUS_LABELS.ready);
 }
 
 function setResponseError(message) {
   if (!panelRoot) return;
   const windowEl = panelRoot.getElementById('goggles-response-window');
   windowEl.innerHTML = `<div class="response-empty" style="color: #ff6b6b;">${escapeHtml(message)}</div>`;
-  setResponseStatus('error', 'error');
+  setResponseStatus('error', RESPONSE_STATUS_LABELS.error);
 }
 
 function clearResponse() {
   responseSessionId = null;
   if (!panelRoot) return;
   const windowEl = panelRoot.getElementById('goggles-response-window');
-  windowEl.innerHTML = '<div class="response-empty">Responses will appear here after you send annotations.</div>';
-  setResponseStatus('idle', 'idle');
+  windowEl.innerHTML = '<div class="response-empty">your AI buddy\'s responses will show up here.</div>';
+  setResponseStatus('idle', RESPONSE_STATUS_LABELS.idle);
 }
 
 function createOverlay() {
@@ -1401,11 +1408,13 @@ browser.runtime.onMessage.addListener((message) => {
     updatePanelPinList();
   }
   if (message.type === 'RESPONSE_READY') {
+    console.log('[Goggles] Response ready received for session', message.sessionId);
     if (message.sessionId === responseSessionId) {
       setResponseContent(message.content);
     }
   }
   if (message.type === 'RESPONSE_ERROR') {
+    console.log('[Goggles] Response error received for session', message.sessionId, message.error);
     if (message.sessionId === responseSessionId) {
       setResponseError(message.error);
     }

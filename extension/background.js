@@ -94,9 +94,9 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === 'SEND_ANNOTATIONS') {
-      const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
-      if (!activeTab?.id) return;
-      const result = await sendAnnotationsToServer(activeTab.id, message.pins);
+      const tabId = sender.tab?.id;
+      if (!tabId) return;
+      const result = await sendAnnotationsToServer(tabId, message.pins);
       sendResponse(result);
       return;
     }
@@ -108,17 +108,17 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === 'START_RESPONSE_POLL') {
-      const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
-      if (!activeTab?.id) return;
-      startResponsePoll(activeTab.id, message.sessionId);
+      const tabId = sender.tab?.id;
+      if (!tabId) return;
+      startResponsePoll(tabId, message.sessionId);
       sendResponse({ started: true });
       return;
     }
 
     if (message.type === 'STOP_RESPONSE_POLL') {
-      const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
-      if (!activeTab?.id) return;
-      stopResponsePoll(activeTab.id);
+      const tabId = sender.tab?.id;
+      if (!tabId) return;
+      stopResponsePoll(tabId);
       sendResponse({ stopped: true });
       return;
     }
@@ -153,7 +153,7 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 async function sendAnnotationsToServer(tabId, pins) {
   if (!Array.isArray(pins) || pins.length === 0) {
-    return { success: false, error: 'No annotations to send' };
+    return { success: false, error: 'no pins to send yet' };
   }
 
   console.log('[Goggles] Sending', pins.length, 'pins from tab', tabId);
@@ -186,7 +186,7 @@ async function sendAnnotationsToServer(tabId, pins) {
 
     const { gogglesToken } = await browser.storage.local.get(['gogglesToken']);
     if (!gogglesToken) {
-      return { success: false, error: 'Server token not configured' };
+      return { success: false, error: 'no server token set. paste it in the sidebar.' };
     }
 
     const response = await fetch('http://127.0.0.1:8765/api/annotate', {
@@ -201,7 +201,7 @@ async function sendAnnotationsToServer(tabId, pins) {
     if (!response.ok) {
       const errorText = await response.text();
       if (response.status === 401) {
-        throw new Error('Invalid token. Copy the current token from the server console and paste it into the Goggles sidebar.');
+        throw new Error("that token didn't work. grab the current one from the server console and paste it in.");
       }
       throw new Error(`Server error ${response.status}: ${errorText}`);
     }
@@ -217,7 +217,7 @@ async function fetchResponse(sessionId) {
   try {
     const { gogglesToken } = await browser.storage.local.get(['gogglesToken']);
     if (!gogglesToken) {
-      return { ready: false, error: 'Server token not configured' };
+      return { ready: false, error: 'no server token set. paste it in the sidebar.' };
     }
 
     const response = await fetch(`http://127.0.0.1:8765/api/response/${sessionId}`, {
@@ -227,12 +227,14 @@ async function fetchResponse(sessionId) {
     if (!response.ok) {
       const errorText = await response.text();
       if (response.status === 401) {
-        return { ready: false, error: 'Invalid token. Copy the current token from the server console and paste it into the Goggles sidebar.' };
+        return { ready: false, error: "that token didn't work. grab the current one from the server console and paste it in." };
       }
       return { ready: false, error: `Server error ${response.status}: ${errorText}` };
     }
 
-    return await response.json();
+    const result = await response.json();
+    console.log('[Goggles] Poll response:', sessionId, result.ready ? 'ready' : 'not ready');
+    return result;
   } catch (error) {
     console.error('[Goggles] Failed to fetch response:', error);
     return { ready: false, error: error.message };
@@ -252,10 +254,11 @@ function startResponsePoll(tabId, sessionId) {
 
     if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
       stopResponsePoll(tabId);
+      console.log('[Goggles] Response poll timed out for session', sessionId);
       browser.tabs.sendMessage(tabId, {
         type: 'RESPONSE_ERROR',
         sessionId,
-        error: 'Timed out waiting for agent response. Check the watcher logs for details.',
+        error: "hmm...the agent is taking a while to respond. check the watcher logs for details.",
       }).catch(() => {
         // Tab may no longer be listening.
       });
@@ -265,6 +268,7 @@ function startResponsePoll(tabId, sessionId) {
     const result = await fetchResponse(sessionId);
     if (result.ready) {
       stopResponsePoll(tabId);
+      console.log('[Goggles] Response ready for session', sessionId);
       browser.tabs.sendMessage(tabId, {
         type: 'RESPONSE_READY',
         sessionId,
@@ -274,6 +278,7 @@ function startResponsePoll(tabId, sessionId) {
       });
     } else if (result.error) {
       stopResponsePoll(tabId);
+      console.log('[Goggles] Response poll error for session', sessionId, result.error);
       browser.tabs.sendMessage(tabId, {
         type: 'RESPONSE_ERROR',
         sessionId,
@@ -310,7 +315,7 @@ async function clearSessionOnServer() {
     if (!response.ok) {
       const errorText = await response.text();
       if (response.status === 401) {
-        throw new Error('Invalid token. Copy the current token from the server console and paste it into the Goggles sidebar.');
+        throw new Error("that token didn't work. grab the current one from the server console and paste it in.");
       }
       throw new Error(`Server error ${response.status}: ${errorText}`);
     }
