@@ -4,7 +4,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const sourcePath = join(__dirname, '..', '..', 'extension', 'icons', 'goggles-cat.png');
+const sourcePath = join(__dirname, '..', '..', 'extension', 'icons', 'goggles.png');
 const outputDir = join(__dirname, '..', '..', 'extension', 'icons');
 
 const sourceBuffer = readFileSync(sourcePath);

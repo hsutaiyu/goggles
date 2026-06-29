@@ -12,7 +12,9 @@
     "lint:fix": "eslint src tests --fix",
     "test": "tsx --test tests/**/*.test.ts",
     "test:all": "npm run test",
-    "mcp:stdio": "tsx src/mcp-stdio.ts"
+    "mcp:stdio": "tsx src/mcp-stdio.ts",
+    "watch": "tsx src/watcher.ts",
+    "watch:yolo": "tsx src/watcher.ts --yolo"
   },
   "keywords": [
     "goggles",
@@ -23,6 +25,7 @@
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.4",
+    "dotenv": "^17.4.2",
     "express": "^4.21.2",
     "sharp": "^0.33.5",
     "zod": "^4.4.3"

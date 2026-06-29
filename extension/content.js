@@ -66,7 +66,7 @@ const COMPUTED_STYLE_WHITELIST = new Set([
 const PANEL_HTML = `
   <div id="goggles-panel">
     <header>
-      <div class="logo" style="background-image: url('${browser.runtime.getURL('icons/goggles-cat.png')}')"></div>
+      <div class="logo" style="background-image: url('${browser.runtime.getURL('icons/goggles.png')}')"></div>
       <div class="brand"><h1>GOGGLES</h1></div>
       <span id="goggles-status" class="status disconnected">offline</span>
       <button id="goggles-close-panel" class="close-button" title="Close">×</button>
@@ -78,6 +78,7 @@ const PANEL_HTML = `
         <button id="goggles-save-token" title="Save token">→</button>
       </div>
       <div id="goggles-token-feedback" class="token-feedback"></div>
+      <button id="goggles-clear-session" class="clear-session-button" title="Delete local screenshots">Clear local screenshots</button>
     </section>
     <section class="pins">
       <div class="pins-header">
@@ -89,7 +90,7 @@ const PANEL_HTML = `
       </ul>
     </section>
     <footer>
-      <button id="goggles-send" class="send-button">Send to Kimi Code</button>
+      <button id="goggles-send" class="send-button">Send</button>
       <p class="privacy">Local-only screenshots. Avoid sensitive pages.</p>
     </footer>
   </div>
@@ -221,6 +222,19 @@ const PANEL_CSS = `
   }
   .token-feedback.success { color: #3cf0a8; }
   .token-feedback.error { color: #ff6b6b; }
+  .clear-session-button {
+    margin-top: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    font-size: 11px;
+    color: #8b949e;
+    background: transparent;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .clear-session-button:hover { color: #ff6b6b; border-color: #ff6b6b; }
   .pins { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .pins-header {
     display: flex;
@@ -418,7 +432,7 @@ function createFab() {
   fab.style.borderRadius = '50%';
   fab.style.border = '1px solid #00d4ff';
   fab.style.backgroundColor = '#0b0d10';
-  fab.style.backgroundImage = `url('${browser.runtime.getURL('icons/goggles-cat.png')}')`;
+  fab.style.backgroundImage = `url('${browser.runtime.getURL('icons/goggles.png')}')`;
   fab.style.backgroundSize = 'cover';
   fab.style.backgroundPosition = 'center';
   fab.style.boxShadow = '0 0 0 1px rgba(0,0,0,0.4), 0 4px 14px rgba(0,0,0,0.5), 0 0 14px rgba(0, 212, 255, 0.35)';
@@ -502,6 +516,7 @@ function bindPanelEvents() {
   const root = panelRoot;
   root.getElementById('goggles-toggle-mode').addEventListener('click', toggleAnnotationModeFromPanel);
   root.getElementById('goggles-save-token').addEventListener('click', saveTokenFromPanel);
+  root.getElementById('goggles-clear-session').addEventListener('click', clearSessionFromPanel);
   root.getElementById('goggles-send').addEventListener('click', sendAnnotationsFromPanel);
   root.getElementById('goggles-close-panel').addEventListener('click', closePanel);
 }
@@ -531,6 +546,35 @@ async function saveTokenFromPanel() {
   }
 }
 
+async function clearSessionFromPanel() {
+  const button = panelRoot.getElementById('goggles-clear-session');
+  const feedback = panelRoot.getElementById('goggles-token-feedback');
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Clearing...';
+
+  try {
+    const response = await browser.runtime.sendMessage({ type: 'CLEAR_SESSION' });
+    if (response?.success) {
+      feedback.textContent = 'Local screenshots cleared.';
+      feedback.className = 'token-feedback success';
+    } else {
+      throw new Error(response?.error ?? 'Unknown error');
+    }
+  } catch (error) {
+    console.error('[Goggles] Failed to clear session:', error);
+    feedback.textContent = `Clear failed: ${error.message}`;
+    feedback.className = 'token-feedback error';
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+    setTimeout(() => {
+      feedback.textContent = '';
+      feedback.className = 'token-feedback';
+    }, 3000);
+  }
+}
+
 async function toggleAnnotationModeFromPanel() {
   try {
     const response = await browser.runtime.sendMessage({ type: 'TOGGLE_ANNOTATION_MODE' });
@@ -552,7 +596,7 @@ async function sendAnnotationsFromPanel() {
     status.textContent = 'No annotations to send';
     status.className = 'status disconnected';
     sendButton.disabled = false;
-    sendButton.textContent = 'Send to Kimi Code';
+    sendButton.textContent = 'Send';
     return;
   }
 
@@ -572,7 +616,7 @@ async function sendAnnotationsFromPanel() {
     status.className = 'status disconnected';
   } finally {
     sendButton.disabled = false;
-    sendButton.textContent = 'Send to Kimi Code';
+    sendButton.textContent = 'Send';
   }
 }
 
@@ -819,8 +863,8 @@ function openCommentCard(element, x, y) {
   card.style.boxShadow = '0 10px 25px rgba(0,0,0,0.5)';
 
   card.innerHTML = `
-    <div style="font-weight: 600; margin-bottom: 8px;">${context.tagName.toLowerCase()} • ${context.selector}</div>
-    <textarea class="goggles-comment-input" placeholder="Describe the change..." style="width: 100%; min-height: 60px; background: #0f0f0f; color: #e5e5e5; border: 1px solid #333; border-radius: 4px; padding: 8px; font-size: 13px; resize: vertical;"></textarea>
+    <div style="font-weight: 600; margin-bottom: 8px;">Context: ${context.selector}</div>
+    <textarea class="goggles-comment-input" placeholder="What do you want the agent to know?" style="width: 100%; min-height: 60px; background: #0f0f0f; color: #e5e5e5; border: 1px solid #333; border-radius: 4px; padding: 8px; font-size: 13px; resize: vertical;"></textarea>
     <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
       <select class="goggles-comment-type" style="background: #0f0f0f; color: #e5e5e5; border: 1px solid #333; border-radius: 4px; padding: 4px;">
         <option value="general" selected>general</option>
@@ -839,6 +883,19 @@ function openCommentCard(element, x, y) {
 
   const textarea = card.querySelector('.goggles-comment-input');
   const typeSelect = card.querySelector('.goggles-comment-type');
+
+  if (!document.getElementById('goggles-comment-card-styles')) {
+    const placeholderStyle = document.createElement('style');
+    placeholderStyle.id = 'goggles-comment-card-styles';
+    placeholderStyle.textContent = `
+      .goggles-comment-input::placeholder {
+        color: #666;
+        opacity: 1;
+      }
+    `;
+    document.head.appendChild(placeholderStyle);
+  }
+
   card.querySelector('.goggles-cancel').addEventListener('click', () => card.remove());
   card.querySelector('.goggles-save').addEventListener('click', () => {
     const comment = textarea.value.trim();

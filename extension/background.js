@@ -97,6 +97,12 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (!activeTab?.id) return;
       const result = await sendAnnotationsToServer(activeTab.id, message.pins);
       sendResponse(result);
+      return;
+    }
+
+    if (message.type === 'CLEAR_SESSION') {
+      const result = await clearSessionOnServer();
+      sendResponse(result);
     }
   })();
   return true;
@@ -150,12 +156,42 @@ async function sendAnnotationsToServer(tabId, pins) {
 
     if (!response.ok) {
       const errorText = await response.text();
+      if (response.status === 401) {
+        throw new Error('Invalid token. Copy the current token from the server console and paste it into the Goggles sidebar.');
+      }
       throw new Error(`Server error ${response.status}: ${errorText}`);
     }
 
     return { success: true };
   } catch (error) {
     console.error('[Goggles] Failed to send annotations:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+async function clearSessionOnServer() {
+  try {
+    const { gogglesToken } = await browser.storage.local.get(['gogglesToken']);
+    if (!gogglesToken) {
+      return { success: false, error: 'Server token not configured' };
+    }
+
+    const response = await fetch('http://127.0.0.1:8765/api/clear', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${gogglesToken}` },
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      if (response.status === 401) {
+        throw new Error('Invalid token. Copy the current token from the server console and paste it into the Goggles sidebar.');
+      }
+      throw new Error(`Server error ${response.status}: ${errorText}`);
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error('[Goggles] Failed to clear session:', error);
     return { success: false, error: error.message };
   }
 }

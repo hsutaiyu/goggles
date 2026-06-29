@@ -12,7 +12,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { readFile } from 'fs/promises';
 import { pathToFileURL } from 'url';
 import { config } from './config.js';
-import { readLatestSession, clearLatestSession, deleteSessionFolder } from './latest-session.js';
+import { readLatestSession, clearLatestSession } from './latest-session.js';
 
 const mcpServer = new McpServer(
   { name: 'goggles', version: config.version },
@@ -30,7 +30,7 @@ mcpServer.registerTool(
   'get_latest_annotations',
   {
     title: 'Get Latest Annotations',
-    description: 'Returns the most recent Goggles annotation session, including the prompt and screenshot file URIs.',
+    description: 'Returns the most recent Goggles annotation session, including the prompt and screenshot file URIs. The session files remain available until the next annotation arrives.',
   },
   async () => {
     const info = await readLatestSession();
@@ -62,7 +62,6 @@ mcpServer.registerTool(
       ...resources.map((uri) => `- ${uri}`),
     ].join('\n');
 
-    await deleteSessionFolder(info.sessionId);
     await clearLatestSession();
 
     return {

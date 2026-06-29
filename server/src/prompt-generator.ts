@@ -50,7 +50,7 @@ export function generatePrompt(session: AnnotationSession, paths: ScreenshotPath
     })
     .join('\n\n---\n\n');
 
-  return `# Visual Feedback: ${session.pageTitle}
+  return `# Visual Context: ${session.pageTitle}
 
 **Page URL**: ${session.pageUrl}
 **Viewport**: ${session.viewport.width}x${session.viewport.height}
@@ -70,8 +70,8 @@ ${annotationSections}
 
 ---
 
-## Instructions for Kimi Code
+## Instructions
 
-Apply the above annotations to the codebase. Use the provided selectors and computed styles to locate the correct elements. If a selector is ambiguous, use the element text content, DOM path, XPath, and screenshot as reference. Make the minimal necessary changes to satisfy each comment. After editing, verify the changes render correctly.
+You are an AI assistant working with visual context from a webpage. Each annotation above includes a user note, element details, and a reference screenshot. Use this context to answer the user's question, explain the UI, or make the requested changes. If a selector is ambiguous, use the element text content, DOM path, XPath, and screenshot to identify the correct element. Keep changes minimal and verify they render correctly.
 `;
 }

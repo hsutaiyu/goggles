@@ -7,7 +7,7 @@ import { processScreenshots } from './screenshot-processor.js';
 import { generatePrompt, type ScreenshotPaths } from './prompt-generator.js';
 import * as sessionStore from './store.js';
 import type { AnnotationSession } from './types.js';
-import { writeLatestSession } from './latest-session.js';
+import { readLatestSession, writeLatestSession, deleteSessionFolder, clearLatestSession } from './latest-session.js';
 
 const app = express();
 
@@ -77,6 +77,20 @@ app.post('/api/annotate', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error processing annotation:', error);
     res.status(500).json({ error: 'Failed to process annotation' });
+  }
+});
+
+app.post('/api/clear', async (_req: Request, res: Response) => {
+  try {
+    const latest = await readLatestSession();
+    if (latest?.sessionId) {
+      await deleteSessionFolder(latest.sessionId);
+    }
+    await clearLatestSession();
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Error clearing session:', error);
+    res.status(500).json({ success: false, error: 'Failed to clear session files' });
   }
 });
 
