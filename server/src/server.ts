@@ -1,5 +1,5 @@
 import express, { type Request, type Response } from 'express';
-import { mkdir, writeFile } from 'fs/promises';
+import { mkdir, readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { config } from './config.js';
 import { authMiddleware } from './auth.js';
@@ -91,6 +91,28 @@ app.post('/api/clear', async (_req: Request, res: Response) => {
   } catch (error) {
     console.error('Error clearing session:', error);
     res.status(500).json({ success: false, error: 'Failed to clear session files' });
+  }
+});
+
+app.get('/api/response/:sessionId', async (req: Request, res: Response) => {
+  try {
+    const { sessionId } = req.params;
+    if (!sessionId || typeof sessionId !== 'string') {
+      res.status(400).json({ error: 'Invalid session ID' });
+      return;
+    }
+
+    const responsePath = join(config.workspace, `response-${sessionId}.md`);
+    const content = await readFile(responsePath, 'utf-8');
+    res.json({ sessionId, ready: true, content });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') {
+      res.json({ ready: false });
+      return;
+    }
+    console.error('Error reading response:', error);
+    res.status(500).json({ error: 'Failed to read response' });
   }
 });
 

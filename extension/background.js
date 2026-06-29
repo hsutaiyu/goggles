@@ -1,4 +1,7 @@
 const ACTIVE_SESSIONS = new Map();
+const ACTIVE_POLLS = new Map();
+const POLL_INTERVAL_MS = 1500;
+const POLL_TIMEOUT_MS = 300000; // 5 minutes
 
 async function setAnnotationMode(tabId, enabled) {
   const session = ACTIVE_SESSIONS.get(tabId) ?? { enabled: false, pins: [] };
@@ -22,12 +25,41 @@ async function toggleAnnotationMode(tabId) {
 
 browser.browserAction.onClicked.addListener(async () => {
   const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
-  if (!activeTab?.id) {
-    console.warn('[Goggles] No active tab found');
+  if (!activeTab?.id || !isInjectableUrl(activeTab.url)) {
+    console.warn('[Goggles] No injectable active tab found');
     return;
   }
-  console.log('[Goggles] Browser action clicked for tab', activeTab.id, activeTab.url);
-  await togglePanel(activeTab.id);
+  const targetTabId = activeTab.id;
+
+  const state = await browser.storage.local.get(['gogglesActive', 'activeTabId', 'panelVisible']);
+  const isCurrentlyActive = state.gogglesActive && state.activeTabId === targetTabId;
+  console.log('[Goggles] Browser action clicked, current tab', targetTabId, 'currently active:', isCurrentlyActive);
+
+  if (isCurrentlyActive) {
+    await browser.storage.local.set({ gogglesActive: false, activeTabId: null, panelVisible: false });
+    try {
+      await browser.tabs.sendMessage(targetTabId, { type: 'DEACTIVATE_GOGGLES' });
+    } catch {
+      // Content script not loaded; state will be picked up on next load.
+    }
+    return;
+  }
+
+  // Deactivate on previous active tab if any.
+  if (state.gogglesActive && state.activeTabId) {
+    try {
+      await browser.tabs.sendMessage(state.activeTabId, { type: 'DEACTIVATE_GOGGLES' });
+    } catch {
+      // Previous tab may be gone.
+    }
+  }
+
+  await browser.storage.local.set({ gogglesActive: true, activeTabId: targetTabId, panelVisible: true });
+  try {
+    await browser.tabs.sendMessage(targetTabId, { type: 'ACTIVATE_GOGGLES' });
+  } catch {
+    // Content script not loaded; state will be picked up on next load.
+  }
 });
 
 function isInjectableUrl(url) {
@@ -39,37 +71,6 @@ function isInjectableUrl(url) {
     url.startsWith('data:') ||
     url.startsWith('javascript:')
   );
-}
-
-async function ensureContentScriptInjected(tabId) {
-  const tab = await browser.tabs.get(tabId);
-  if (!isInjectableUrl(tab.url)) {
-    throw new Error(`Cannot inject into restricted page: ${tab.url}`);
-  }
-
-  const files = ['lib/selector-generator.js', 'lib/source-maps.js', 'content.js'];
-  for (const file of files) {
-    const results = await browser.tabs.executeScript(tabId, { file, runAt: 'document_idle' });
-    console.log('[Goggles] Injected', file, 'into tab', tabId, 'result:', results);
-  }
-}
-
-async function togglePanel(tabId) {
-  try {
-    await browser.tabs.sendMessage(tabId, { type: 'TOGGLE_PANEL' });
-    console.log('[Goggles] Toggled panel on tab', tabId);
-    return;
-  } catch (error) {
-    console.warn('[Goggles] Panel toggle failed on tab', tabId, error.message);
-  }
-
-  try {
-    await ensureContentScriptInjected(tabId);
-    await browser.tabs.sendMessage(tabId, { type: 'TOGGLE_PANEL' });
-    console.log('[Goggles] Toggled panel after injection on tab', tabId);
-  } catch (retryError) {
-    console.error('[Goggles] Retry failed for tab', tabId, retryError);
-  }
 }
 
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -103,6 +104,48 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'CLEAR_SESSION') {
       const result = await clearSessionOnServer();
       sendResponse(result);
+      return;
+    }
+
+    if (message.type === 'START_RESPONSE_POLL') {
+      const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
+      if (!activeTab?.id) return;
+      startResponsePoll(activeTab.id, message.sessionId);
+      sendResponse({ started: true });
+      return;
+    }
+
+    if (message.type === 'STOP_RESPONSE_POLL') {
+      const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
+      if (!activeTab?.id) return;
+      stopResponsePoll(activeTab.id);
+      sendResponse({ stopped: true });
+      return;
+    }
+
+    if (message.type === 'GET_UI_STATE') {
+      const state = await browser.storage.local.get(['gogglesActive', 'activeTabId', 'panelVisible', 'fabRight', 'fabTop']);
+      const active = state.gogglesActive && state.activeTabId === sender.tab?.id;
+      sendResponse({
+        active,
+        panelVisible: active && (state.panelVisible ?? true),
+        fabRight: parseFloat(state.fabRight) || 12,
+        fabTop: parseFloat(state.fabTop) || undefined,
+      });
+      return;
+    }
+
+    if (message.type === 'DEACTIVATE_GOGGLES') {
+      await browser.storage.local.set({ gogglesActive: false, activeTabId: null, panelVisible: false });
+      if (sender.tab?.id) {
+        try {
+          await browser.tabs.sendMessage(sender.tab.id, { type: 'DEACTIVATE_GOGGLES' });
+        } catch {
+          // Tab may no longer be listening.
+        }
+      }
+      sendResponse({ deactivated: true });
+      return;
     }
   })();
   return true;
@@ -123,10 +166,11 @@ async function sendAnnotationsToServer(tabId, pins) {
     const globalScreenshotDataUrl = await browser.tabs.captureTab(tabId, { format: 'png' });
     const globalScreenshot = dataUrlToBase64(globalScreenshotDataUrl);
 
-    // Capture overlay screenshot with pins visible
+    // Capture overlay screenshot with pins visible, then restore the UI.
     await browser.tabs.sendMessage(tabId, { type: 'SET_ANNOTATION_MODE', enabled: true });
     const overlayScreenshotDataUrl = await browser.tabs.captureTab(tabId, { format: 'png' });
     const annotatedOverlayScreenshot = dataUrlToBase64(overlayScreenshotDataUrl);
+    await browser.tabs.sendMessage(tabId, { type: 'SET_ANNOTATION_MODE', enabled: false });
 
     const payload = {
       sessionId: generateSessionId(),
@@ -162,10 +206,92 @@ async function sendAnnotationsToServer(tabId, pins) {
       throw new Error(`Server error ${response.status}: ${errorText}`);
     }
 
-    return { success: true };
+    return { success: true, sessionId: payload.sessionId };
   } catch (error) {
     console.error('[Goggles] Failed to send annotations:', error);
     return { success: false, error: error.message };
+  }
+}
+
+async function fetchResponse(sessionId) {
+  try {
+    const { gogglesToken } = await browser.storage.local.get(['gogglesToken']);
+    if (!gogglesToken) {
+      return { ready: false, error: 'Server token not configured' };
+    }
+
+    const response = await fetch(`http://127.0.0.1:8765/api/response/${sessionId}`, {
+      headers: { Authorization: `Bearer ${gogglesToken}` },
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      if (response.status === 401) {
+        return { ready: false, error: 'Invalid token. Copy the current token from the server console and paste it into the Goggles sidebar.' };
+      }
+      return { ready: false, error: `Server error ${response.status}: ${errorText}` };
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error('[Goggles] Failed to fetch response:', error);
+    return { ready: false, error: error.message };
+  }
+}
+
+function startResponsePoll(tabId, sessionId) {
+  stopResponsePoll(tabId);
+
+  const startedAt = Date.now();
+  const intervalId = setInterval(async () => {
+    const active = ACTIVE_POLLS.get(tabId);
+    if (!active || active.sessionId !== sessionId) {
+      stopResponsePoll(tabId);
+      return;
+    }
+
+    if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
+      stopResponsePoll(tabId);
+      browser.tabs.sendMessage(tabId, {
+        type: 'RESPONSE_ERROR',
+        sessionId,
+        error: 'Timed out waiting for agent response. Check the watcher logs for details.',
+      }).catch(() => {
+        // Tab may no longer be listening.
+      });
+      return;
+    }
+
+    const result = await fetchResponse(sessionId);
+    if (result.ready) {
+      stopResponsePoll(tabId);
+      browser.tabs.sendMessage(tabId, {
+        type: 'RESPONSE_READY',
+        sessionId,
+        content: result.content,
+      }).catch(() => {
+        // Tab may no longer be listening.
+      });
+    } else if (result.error) {
+      stopResponsePoll(tabId);
+      browser.tabs.sendMessage(tabId, {
+        type: 'RESPONSE_ERROR',
+        sessionId,
+        error: result.error,
+      }).catch(() => {
+        // Tab may no longer be listening.
+      });
+    }
+  }, POLL_INTERVAL_MS);
+
+  ACTIVE_POLLS.set(tabId, { sessionId, intervalId });
+}
+
+function stopResponsePoll(tabId) {
+  const active = ACTIVE_POLLS.get(tabId);
+  if (active) {
+    clearInterval(active.intervalId);
+    ACTIVE_POLLS.delete(tabId);
   }
 }
 
@@ -207,8 +333,14 @@ function generateSessionId() {
   return `${timestamp}-${random}`;
 }
 
-browser.tabs.onRemoved.addListener((tabId) => {
+browser.tabs.onRemoved.addListener(async (tabId) => {
   ACTIVE_SESSIONS.delete(tabId);
+  stopResponsePoll(tabId);
+
+  const state = await browser.storage.local.get(['gogglesActive', 'activeTabId']);
+  if (state.gogglesActive && state.activeTabId === tabId) {
+    await browser.storage.local.set({ gogglesActive: false, activeTabId: null, panelVisible: false });
+  }
 });
 
 browser.tabs.onUpdated.addListener((tabId, changeInfo) => {

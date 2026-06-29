@@ -26,6 +26,8 @@ let _annotationMode = false;
 let panel = null;
 let panelRoot = null;
 let fab = null;
+let responseSessionId = null;
+let healthCheckInterval = null;
 
 const COMPUTED_STYLE_WHITELIST = new Set([
   'color',
@@ -89,6 +91,15 @@ const PANEL_HTML = `
         <li class="empty">No pins yet.</li>
       </ul>
     </section>
+    <section class="response">
+      <div class="response-header">
+        <h2>Agent</h2>
+        <span id="goggles-response-status" class="response-status idle">idle</span>
+      </div>
+      <div id="goggles-response-window" class="response-window">
+        <div class="response-empty">Responses will appear here after you send annotations.</div>
+      </div>
+    </section>
     <footer>
       <button id="goggles-send" class="send-button">Send</button>
       <p class="privacy">Local-only screenshots. Avoid sensitive pages.</p>
@@ -108,9 +119,10 @@ const PANEL_CSS = `
     position: fixed;
     top: 0;
     right: 0;
-    width: 240px;
-    max-height: 50vh;
-    min-height: 220px;
+    width: 320px;
+    height: 64vh;
+    min-height: 340px;
+    max-height: 85vh;
     background: linear-gradient(180deg, #0b0d10 0%, #090a0c 100%);
     border: 1px solid rgba(0, 212, 255, 0.18);
     border-radius: 12px;
@@ -235,7 +247,7 @@ const PANEL_CSS = `
     transition: all 0.15s ease;
   }
   .clear-session-button:hover { color: #ff6b6b; border-color: #ff6b6b; }
-  .pins { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .pins { flex: 1 1 35%; display: flex; flex-direction: column; min-height: 0; }
   .pins-header {
     display: flex;
     align-items: center;
@@ -310,7 +322,155 @@ const PANEL_CSS = `
     padding: 10px 0;
     text-align: center;
   }
-  footer { margin-top: auto; padding-top: 10px; }
+  .response {
+    margin-top: 14px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+    padding-top: 12px;
+    flex: 1 1 65%;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .response-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .response-header h2 {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    margin: 0;
+    text-transform: uppercase;
+    color: #8b949e;
+  }
+  .response-status {
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 2px 6px;
+    text-transform: uppercase;
+  }
+  .response-status.idle { background: rgba(255,255,255,0.08); color: #8b949e; }
+  .response-status.loading {
+    background: rgba(0, 212, 255, 0.14);
+    color: #00d4ff;
+    box-shadow: 0 0 8px rgba(0, 212, 255, 0.15);
+  }
+  .response-status.ready { background: rgba(60, 240, 168, 0.14); color: #3cf0a8; }
+  .response-status.error { background: rgba(255, 82, 82, 0.14); color: #ff5252; }
+  .response-window {
+    background: rgba(0,0,0,0.25);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 8px;
+    padding: 10px;
+    flex: 1;
+    min-height: 60px;
+    overflow-y: auto;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #c9d1d9;
+  }
+  .response-empty {
+    color: #6e7681;
+    font-size: 11px;
+    font-style: italic;
+    text-align: center;
+    padding: 16px 0;
+  }
+  .response-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 20px 0;
+    color: #8b949e;
+    font-size: 11px;
+  }
+  .response-spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(0, 212, 255, 0.2);
+    border-top-color: #00d4ff;
+    border-radius: 50%;
+    animation: goggles-spin 0.8s linear infinite;
+  }
+  @keyframes goggles-spin {
+    to { transform: rotate(360deg); }
+  }
+  .response-window h1,
+  .response-window h2,
+  .response-window h3,
+  .response-window h4 {
+    color: #f0f6fc;
+    margin: 16px 0 8px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .response-window h1 { font-size: 16px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 6px; }
+  .response-window h2 { font-size: 14px; }
+  .response-window h3 { font-size: 13px; }
+  .response-window h4 { font-size: 12px; }
+  .response-window p { margin: 0 0 10px; }
+  .response-window p:last-child { margin-bottom: 0; }
+  .response-window ul, .response-window ol { margin: 0 0 10px 18px; padding: 0; }
+  .response-window li { margin-bottom: 4px; }
+  .response-window code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    background: rgba(255,255,255,0.08);
+    border-radius: 4px;
+    padding: 2px 4px;
+    font-size: 11px;
+    color: #ff7b72;
+  }
+  .response-window pre {
+    background: rgba(0,0,0,0.4);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 6px;
+    padding: 10px;
+    overflow-x: auto;
+    margin: 0 0 12px;
+  }
+  .response-window pre code {
+    background: transparent;
+    padding: 0;
+    color: #e6edf3;
+    font-size: 11px;
+  }
+  .response-window blockquote {
+    border-left: 3px solid rgba(0, 212, 255, 0.5);
+    margin: 0 0 10px;
+    padding: 4px 12px;
+    color: #8b949e;
+    background: rgba(255,255,255,0.03);
+    border-radius: 0 6px 6px 0;
+  }
+  .response-window hr {
+    border: none;
+    border-top: 1px solid rgba(255,255,255,0.1);
+    margin: 12px 0;
+  }
+  .response-window a { color: #00d4ff; text-decoration: none; }
+  .response-window a:hover { text-decoration: underline; }
+  .response-window table {
+    border-collapse: collapse;
+    margin: 0 0 10px;
+    width: 100%;
+  }
+  .response-window th,
+  .response-window td {
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 5px 8px;
+    text-align: left;
+  }
+  .response-window th { background: rgba(255,255,255,0.06); color: #f0f6fc; }
+  footer {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+  }
   .send-button {
     background: linear-gradient(90deg, #00d4ff, #00a8ff);
     border: none;
@@ -362,7 +522,10 @@ function createPanel() {
   bindPanelEvents();
   loadPanelSettings();
   checkServerHealth();
-  setInterval(checkServerHealth, 5000);
+  if (healthCheckInterval) {
+    clearInterval(healthCheckInterval);
+  }
+  healthCheckInterval = setInterval(checkServerHealth, 5000);
 
   return panel;
 }
@@ -373,17 +536,16 @@ function showPanel() {
   if (!fab) createFab();
   if (fab) fab.style.display = 'block';
   positionPanel();
+  saveUiState({ panelVisible: true });
 }
 
 function hidePanel() {
   if (panel) panel.style.display = 'none';
+  saveUiState({ panelVisible: false });
 }
 
 function closePanel() {
-  setAnnotationMode(false);
-  hidePanel();
-  if (fab) fab.style.display = 'none';
-  if (overlay) overlay.style.display = 'none';
+  requestDeactivateGoggles();
 }
 
 function positionPanel() {
@@ -412,7 +574,7 @@ function togglePanel() {
   }
 }
 
-function createFab() {
+function createFab(initialRight, initialTop) {
   console.log('[Goggles] createFab called, IS_TOP_FRAME:', IS_TOP_FRAME);
   if (!IS_TOP_FRAME) return;
 
@@ -421,12 +583,17 @@ function createFab() {
     existing.remove();
   }
 
+  const initialFabRight = Number.isFinite(initialRight) ? initialRight : 12;
+  const initialFabTop = Number.isFinite(initialTop)
+    ? initialTop
+    : Math.max(36, Math.round(window.innerHeight / 2));
+
   fab = document.createElement('button');
   fab.id = 'goggles-fab';
   fab.title = 'Toggle Goggles panel';
   fab.style.position = 'fixed';
-  fab.style.top = '50%';
-  fab.style.right = '12px';
+  fab.style.top = `${initialFabTop}px`;
+  fab.style.right = `${initialFabRight}px`;
   fab.style.width = '48px';
   fab.style.height = '48px';
   fab.style.borderRadius = '50%';
@@ -486,6 +653,9 @@ function createFab() {
     fab.style.transition = 'transform 0.15s ease, box-shadow 0.15s ease';
     window.removeEventListener('mousemove', onMouseMove);
     window.removeEventListener('mouseup', onMouseUp);
+    const right = parseFloat(fab.style.right) || 12;
+    const top = parseFloat(fab.style.top) || 50;
+    saveUiState({ fabRight: right, fabTop: top });
   }
 
   fab.addEventListener('mousedown', (event) => {
@@ -505,7 +675,11 @@ function createFab() {
       return;
     }
     event.stopPropagation();
-    togglePanel();
+    if (_annotationMode) {
+      setAnnotationMode(false);
+    } else {
+      togglePanel();
+    }
   });
 
   document.body.appendChild(fab);
@@ -558,6 +732,8 @@ async function clearSessionFromPanel() {
     if (response?.success) {
       feedback.textContent = 'Local screenshots cleared.';
       feedback.className = 'token-feedback success';
+      clearResponse();
+      browser.runtime.sendMessage({ type: 'STOP_RESPONSE_POLL' });
     } else {
       throw new Error(response?.error ?? 'Unknown error');
     }
@@ -603,10 +779,14 @@ async function sendAnnotationsFromPanel() {
   try {
     const response = await browser.runtime.sendMessage({ type: 'SEND_ANNOTATIONS', pins: pinsToSend });
     if (response?.success) {
-      status.textContent = 'Sent and consumed';
+      status.textContent = 'Sent';
       status.className = 'status connected';
       pins.clear();
       updatePanelPinList();
+      if (response.sessionId) {
+        setResponseLoading(response.sessionId);
+        browser.runtime.sendMessage({ type: 'START_RESPONSE_POLL', sessionId: response.sessionId });
+      }
     } else {
       throw new Error(response?.error ?? 'Unknown error');
     }
@@ -650,6 +830,123 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
+function renderMarkdown(markdown) {
+  if (!markdown) return '';
+  let text = String(markdown);
+
+  // Normalize line endings.
+  text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  // Escape HTML so user content cannot inject scripts.
+  text = escapeHtml(text);
+
+  // Code blocks (```...```).
+  text = text.replace(/```([a-zA-Z0-9]*)(\n[\s\S]*?)```/g, (_match, _lang, code) => {
+    const cleaned = code.replace(/^\n/, '').replace(/\n$/, '');
+    return `<pre><code>${cleaned}</code></pre>`;
+  });
+
+  // Inline code (`...`).
+  text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+  // Headers.
+  text = text.replace(/^###### (.*$)/gim, '<h6>$1</h6>');
+  text = text.replace(/^##### (.*$)/gim, '<h5>$1</h5>');
+  text = text.replace(/^#### (.*$)/gim, '<h4>$1</h4>');
+  text = text.replace(/^### (.*$)/gim, '<h3>$1</h3>');
+  text = text.replace(/^## (.*$)/gim, '<h2>$1</h2>');
+  text = text.replace(/^# (.*$)/gim, '<h1>$1</h1>');
+
+  // Bold and italic.
+  text = text.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>');
+  text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  text = text.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  text = text.replace(/__(.+?)__/g, '<strong>$1</strong>');
+  text = text.replace(/_(.+?)_/g, '<em>$1</em>');
+
+  // Strikethrough.
+  text = text.replace(/~~(.+?)~~/g, '<del>$1</del>');
+
+  // Links [text](url).
+  text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+
+  // Horizontal rules.
+  text = text.replace(/\n-{3,}\n/g, '\n<hr>\n');
+  text = text.replace(/\n\*{3,}\n/g, '\n<hr>\n');
+
+  // Blockquotes.
+  text = text.replace(/(^|\n)> ?(.*)/g, (_match, start, quote) => {
+    return `${start}<blockquote>${quote}</blockquote>`;
+  });
+
+  // Lists: ordered and unordered (single-level).
+  const lines = text.split('\n');
+  const result = [];
+  let inUl = false;
+  let inOl = false;
+  for (const rawLine of lines) {
+    const ulMatch = rawLine.match(/^(\s*)[-*] (.*)$/);
+    const olMatch = rawLine.match(/^(\s*)\d+\.\s+(.*)$/);
+    if (ulMatch) {
+      if (inOl) {
+        result.push('</ol>');
+        inOl = false;
+      }
+      if (!inUl) {
+        result.push('<ul>');
+        inUl = true;
+      }
+      result.push(`<li>${ulMatch[2]}</li>`);
+    } else if (olMatch) {
+      if (inUl) {
+        result.push('</ul>');
+        inUl = false;
+      }
+      if (!inOl) {
+        result.push('<ol>');
+        inOl = true;
+      }
+      result.push(`<li>${olMatch[2]}</li>`);
+    } else {
+      if (inUl) {
+        result.push('</ul>');
+        inUl = false;
+      }
+      if (inOl) {
+        result.push('</ol>');
+        inOl = false;
+      }
+      result.push(rawLine);
+    }
+  }
+  if (inUl) result.push('</ul>');
+  if (inOl) result.push('</ol>');
+  text = result.join('\n');
+
+  // Paragraphs: wrap blocks of text separated by blank lines.
+  const blocks = text.split(/\n\n+/);
+  text = blocks
+    .map((block) => {
+      const trimmed = block.trim();
+      if (!trimmed) return '';
+      if (
+        trimmed.startsWith('<h') ||
+        trimmed.startsWith('<pre') ||
+        trimmed.startsWith('<ul') ||
+        trimmed.startsWith('<ol') ||
+        trimmed.startsWith('<blockquote') ||
+        trimmed.startsWith('<hr')
+      ) {
+        return block;
+      }
+      return `<p>${trimmed}</p>`;
+    })
+    .filter(Boolean)
+    .join('\n\n');
+
+  return text;
+}
+
 function updatePanelPinList() {
   if (!panelRoot) return;
   const list = panelRoot.getElementById('goggles-pin-list');
@@ -676,6 +973,49 @@ function updatePanelPinList() {
     `;
     list.appendChild(li);
   }
+}
+
+function setResponseStatus(state, label) {
+  if (!panelRoot) return;
+  const status = panelRoot.getElementById('goggles-response-status');
+  if (!status) return;
+  status.className = `response-status ${state}`;
+  status.textContent = label;
+}
+
+function setResponseLoading(sessionId) {
+  responseSessionId = sessionId;
+  if (!panelRoot) return;
+  const windowEl = panelRoot.getElementById('goggles-response-window');
+  windowEl.innerHTML = `
+    <div class="response-loading">
+      <div class="response-spinner"></div>
+      <span>Agent is working on your annotations...</span>
+    </div>
+  `;
+  setResponseStatus('loading', 'working');
+}
+
+function setResponseContent(content) {
+  if (!panelRoot) return;
+  const windowEl = panelRoot.getElementById('goggles-response-window');
+  windowEl.innerHTML = renderMarkdown(content);
+  setResponseStatus('ready', 'ready');
+}
+
+function setResponseError(message) {
+  if (!panelRoot) return;
+  const windowEl = panelRoot.getElementById('goggles-response-window');
+  windowEl.innerHTML = `<div class="response-empty" style="color: #ff6b6b;">${escapeHtml(message)}</div>`;
+  setResponseStatus('error', 'error');
+}
+
+function clearResponse() {
+  responseSessionId = null;
+  if (!panelRoot) return;
+  const windowEl = panelRoot.getElementById('goggles-response-window');
+  windowEl.innerHTML = '<div class="response-empty">Responses will appear here after you send annotations.</div>';
+  setResponseStatus('idle', 'idle');
 }
 
 function createOverlay() {
@@ -971,22 +1311,84 @@ function setAnnotationMode(enabled) {
 
   console.log('[Goggles] Annotation mode', enabled ? 'enabled' : 'disabled');
 
-  if (!enabled) {
+  if (enabled) {
+    hidePanel();
+  } else {
     hideHighlight();
     if (activeCommentCard) {
       activeCommentCard.remove();
       activeCommentCard = null;
     }
+    showPanel();
   }
 
   updatePanelUI();
 }
 
+function exitAnnotationModeOnEscape(event) {
+  if (event.key === 'Escape' && _annotationMode) {
+    setAnnotationMode(false);
+  }
+}
+
+async function saveUiState(updates) {
+  try {
+    const current = await browser.storage.local.get(['panelVisible', 'fabRight', 'fabTop']);
+    await browser.storage.local.set({ ...current, ...updates });
+  } catch (error) {
+    console.error('[Goggles] Failed to save UI state:', error);
+  }
+}
+
+async function fetchUiState() {
+  try {
+    const state = await browser.runtime.sendMessage({ type: 'GET_UI_STATE' });
+    return state ?? { active: false, panelVisible: false, fabRight: 12, fabTop: undefined };
+  } catch (error) {
+    console.error('[Goggles] Failed to fetch UI state:', error);
+    return { active: false, panelVisible: false, fabRight: 12, fabTop: undefined };
+  }
+}
+
+function activateGoggles(panelVisible = true) {
+  createOverlay();
+  if (IS_TOP_FRAME) {
+    createPanel();
+    createFab();
+    if (panelVisible) {
+      showPanel();
+    } else {
+      hidePanel();
+    }
+  }
+}
+
+function deactivateGoggles() {
+  if (healthCheckInterval) {
+    clearInterval(healthCheckInterval);
+    healthCheckInterval = null;
+  }
+  panel?.remove();
+  panel = null;
+  panelRoot = null;
+  fab?.remove();
+  fab = null;
+  overlay?.remove();
+  overlay = null;
+  _annotationMode = false;
+}
+
+async function requestDeactivateGoggles() {
+  deactivateGoggles();
+  try {
+    await browser.runtime.sendMessage({ type: 'DEACTIVATE_GOGGLES' });
+  } catch (error) {
+    console.error('[Goggles] Failed to notify background of deactivation:', error);
+  }
+}
+
 browser.runtime.onMessage.addListener((message) => {
   console.log('[Goggles] Content script received:', message.type);
-  if (message.type === 'TOGGLE_PANEL') {
-    togglePanel();
-  }
   if (message.type === 'SET_ANNOTATION_MODE') {
     setAnnotationMode(message.enabled);
   }
@@ -998,6 +1400,22 @@ browser.runtime.onMessage.addListener((message) => {
     pins.clear();
     updatePanelPinList();
   }
+  if (message.type === 'RESPONSE_READY') {
+    if (message.sessionId === responseSessionId) {
+      setResponseContent(message.content);
+    }
+  }
+  if (message.type === 'RESPONSE_ERROR') {
+    if (message.sessionId === responseSessionId) {
+      setResponseError(message.error);
+    }
+  }
+  if (message.type === 'ACTIVATE_GOGGLES') {
+    activateGoggles(true);
+  }
+  if (message.type === 'DEACTIVATE_GOGGLES') {
+    deactivateGoggles();
+  }
 });
 
 window.addEventListener('scroll', updateAllPinPositions);
@@ -1005,6 +1423,7 @@ window.addEventListener('resize', () => {
   updateAllPinPositions();
   clampFab();
 });
+document.addEventListener('keydown', exitAnnotationModeOnEscape);
 
 function clampFab() {
   if (!fab || fab.style.display === 'none') return;
@@ -1026,14 +1445,13 @@ window.addEventListener('beforeunload', (event) => {
 });
 
 console.log('[Goggles] Initializing content script, IS_TOP_FRAME:', IS_TOP_FRAME);
-try {
-  createOverlay();
-  if (IS_TOP_FRAME) {
-    createPanel();
-    createFab();
-    hidePanel();
-    if (fab) fab.style.display = 'none';
+(async () => {
+  try {
+    const state = await fetchUiState();
+    if (!state.active) return;
+
+    activateGoggles(state.panelVisible);
+  } catch (error) {
+    console.error('[Goggles] Failed to initialize overlay/panel:', error);
   }
-} catch (error) {
-  console.error('[Goggles] Failed to initialize overlay/panel:', error);
-}
+})();

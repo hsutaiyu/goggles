@@ -1,8 +1,6 @@
 import { spawn } from 'child_process';
-import { createHash } from 'crypto';
 import { appendFileSync } from 'fs';
 import { mkdir, readFile, writeFile } from 'fs/promises';
-import { homedir } from 'os';
 import { join, resolve } from 'path';
 import { config } from './config.js';
 import type { LatestSessionInfo } from './latest-session.js';
@@ -67,10 +65,6 @@ function updateParenDepth(line: string, depth: number): number {
   return Math.max(0, depth);
 }
 
-function md5(value: string): string {
-  return createHash('md5').update(value, 'utf8').digest('hex');
-}
-
 function findBlockEnd(content: string, startIdx: number): number {
   let parenDepth = 1;
   let inSingleQuote = false;
@@ -120,11 +114,6 @@ function parsePythonString(content: string, quoteIdx: number): { value: string; 
     } else if (char === quote) {
       return { value, endIdx: i };
     } else if (char === '\n' || char === '\r') {
-      // Kimi's --print mode wraps long string literals across physical lines.
-      // Those newlines are formatting artifacts, not part of the value. Skip
-      // the newline and any indentation on the following line. If the wrap
-      // happened between two word characters, insert a space so words don't
-      // get joined (e.g. "in" + "a" -> "in a").
       let j = i + 1;
       while (j < content.length && (content[j] === ' ' || content[j] === '\t')) {
         j++;
@@ -166,45 +155,6 @@ function extractLastTextPart(content: string): string | undefined {
   }
 
   return lastText;
-}
-
-interface ContextEntry {
-  role?: string;
-  content?: Array<{ type: string; text?: string; think?: string }> | string;
-}
-
-async function extractFinalResponseFromContext(
-  logContent: string,
-  workDir: string,
-): Promise<string | undefined> {
-  const sessionMatch = logContent.match(/To resume this session: kimi -r ([a-f0-9-]+)/);
-  if (!sessionMatch) return undefined;
-  const sessionId = sessionMatch[1];
-
-  const sessionDir = join(homedir(), '.kimi', 'sessions', md5(resolve(workDir)), sessionId);
-  const contextPath = join(sessionDir, 'context.jsonl');
-
-  try {
-    const contextContent = await readFile(contextPath, 'utf-8');
-    const lines = contextContent.trim().split('\n');
-    let lastText: string | undefined;
-    for (const line of lines) {
-      const entry = JSON.parse(line) as ContextEntry;
-      if (entry.role !== 'assistant' || !entry.content) continue;
-      if (typeof entry.content === 'string') {
-        lastText = entry.content;
-        continue;
-      }
-      for (const part of entry.content) {
-        if (part.type === 'text' && part.text) {
-          lastText = part.text;
-        }
-      }
-    }
-    return lastText;
-  } catch {
-    return undefined;
-  }
 }
 
 function createOutputHandler(
@@ -487,18 +437,11 @@ async function spawnKimi(
       if (code === 0) {
         try {
           const logContent = await readFile(fullLogPath, 'utf-8');
-          const finalText =
-            (await extractFinalResponseFromContext(logContent, options.workDir)) ??
-            extractLastTextPart(logContent);
+          const finalText = extractLastTextPart(logContent);
           if (finalText && finalText.trim()) {
             const responsePath = join(options.workspace, `response-${gogglesSessionId}.md`);
-            writeFile(responsePath, finalText.trim(), 'utf-8').catch(() => {
-              // ignore write failures
-            });
+            await writeFile(responsePath, finalText.trim(), 'utf-8');
             logger.log(`Response written to ${responsePath}`);
-            console.log('\n--- Kimi response ---\n');
-            console.log(finalText.trim());
-            console.log('');
           }
         } catch {
           // ignore read/parsing failures
