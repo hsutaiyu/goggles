@@ -17,7 +17,7 @@ function formatComputedStyles(styles: Record<string, string>): string {
   ].join('\n');
 }
 
-function formatAnnotation(annotation: Annotation, zoneFilename?: string): string {
+function formatAnnotation(annotation: Annotation, zonePath?: string): string {
   const el = annotation.element;
 
   return `## Annotation: ${el.tagName} — ${el.selector}
@@ -34,11 +34,11 @@ function formatAnnotation(annotation: Annotation, zoneFilename?: string): string
 **Current Computed Styles**:
 ${formatComputedStyles(el.computedStyles)}
 
-**Reference Screenshot**: ${zoneFilename ?? 'None'}
+**Reference Screenshot**: ${zonePath ?? 'None'}
 `;
 }
 
-function formatAskAnnotation(annotation: Annotation, zoneFilename?: string): string {
+function formatAskAnnotation(annotation: Annotation, zonePath?: string): string {
   const el = annotation.element;
 
   return `## Note: ${el.tagName} — ${el.selector}
@@ -54,7 +54,7 @@ function formatAskAnnotation(annotation: Annotation, zoneFilename?: string): str
 **Current Computed Styles**:
 ${formatComputedStyles(el.computedStyles)}
 
-**Reference Screenshot**: ${zoneFilename ?? 'None'}
+**Reference Screenshot**: ${zonePath ?? 'None'}
 `;
 }
 
@@ -62,7 +62,7 @@ export function generatePrompt(session: AnnotationSession, paths: ScreenshotPath
   const annotationSections = session.annotations
     .map((annotation) => {
       const zone = paths.zones.find((z) => z.annotationId === annotation.id);
-      return formatAnnotation(annotation, zone?.filename);
+      return formatAnnotation(annotation, zone?.path);
     })
     .join('\n\n---\n\n');
 
@@ -77,8 +77,10 @@ export function generatePrompt(session: AnnotationSession, paths: ScreenshotPath
 
 ## Global Context
 
-- Full-page screenshot: ${paths.global ? 'full-page.png' : 'Not captured'}
-- Annotated overlay: ${paths.overlay ? 'page-with-pins.png' : 'Not captured'}
+- Full-page screenshot: ${paths.global ?? 'Not captured'}
+- Annotated overlay: ${paths.overlay ?? 'Not captured'}
+
+Screenshots live on disk at the absolute paths above and below — view them with your file/image tools.
 
 ---
 
@@ -96,7 +98,7 @@ export function generateAskPrompt(session: AnnotationSession, paths: ScreenshotP
   const annotationSections = session.annotations
     .map((annotation) => {
       const zone = paths.zones.find((z) => z.annotationId === annotation.id);
-      return formatAskAnnotation(annotation, zone?.filename);
+      return formatAskAnnotation(annotation, zone?.path);
     })
     .join('\n\n---\n\n');
 
@@ -110,8 +112,10 @@ export function generateAskPrompt(session: AnnotationSession, paths: ScreenshotP
 
 ## Global Context
 
-- Full-page screenshot: ${paths.global ? 'full-page.png' : 'Not captured'}
-- Annotated overlay: ${paths.overlay ? 'page-with-pins.png' : 'Not captured'}
+- Full-page screenshot: ${paths.global ?? 'Not captured'}
+- Annotated overlay: ${paths.overlay ?? 'Not captured'}
+
+Screenshots live on disk at the absolute paths above and below — view them with your file/image tools.
 
 ---
 

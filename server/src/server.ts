@@ -6,6 +6,7 @@ import { config } from './config.js';
 import { authMiddleware } from './auth.js';
 import { processScreenshots } from './screenshot-processor.js';
 import { generatePrompt, generateAskPrompt, type ScreenshotPaths } from './prompt-generator.js';
+import { buildKimiArgs, extractFinalReply } from './kimi-args.js';
 import type { AnnotationSession } from './types.js';
 
 const app = express();
@@ -60,12 +61,13 @@ app.post('/api/annotate', async (req: Request, res: Response) => {
 
     console.log(`[Goggles] Saved session to ${sessionDir}`);
 
-    const kimiArgs = buildKimiArgs(workDir, prompt, paths);
+    const kimiArgs = buildKimiArgs(prompt, sessionDir, workDir);
     console.log(`[Goggles] Spawning kimi ${kimiArgs.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`);
 
-    const { stdout, stderr, exitCode } = await runKimi(kimiArgs);
+    const { stdout, stderr, exitCode } = await runKimi(kimiArgs, workDir);
 
-    const output = stdout || stderr || '(no output)';
+    const reply = extractFinalReply(stdout);
+    const output = reply || stdout.trim() || stderr.trim() || '(no output)';
 
     res.json({
       sessionId,
@@ -129,37 +131,16 @@ process.on('SIGINT', () => {
   });
 });
 
-function buildKimiArgs(workDir: string, prompt: string, paths: ScreenshotPaths): string[] {
-  const imagePaths = [
-    paths.global,
-    paths.overlay,
-    ...paths.zones.map((z) => z.path),
-  ].filter((p): p is string => typeof p === 'string');
-
-  // Pass the prompt via a single --prompt argument. Kimi CLI supports image
-  // paths as positional arguments or as file attachments; here we include the
-  // screenshot paths after the prompt so the CLI can read them as context.
-  const args = ['--work-dir', workDir, '--prompt', prompt];
-
-  for (const imagePath of imagePaths) {
-    args.push('--image', imagePath);
-  }
-
-  args.push('--yolo');
-  args.push('--print');
-
-  return args;
-}
-
 interface KimiResult {
   stdout: string;
   stderr: string;
   exitCode: number | null;
 }
 
-async function runKimi(args: string[]): Promise<KimiResult> {
+async function runKimi(args: string[], workDir: string): Promise<KimiResult> {
   return new Promise((resolve, reject) => {
     const child = execFile('kimi', args, {
+      cwd: workDir,
       maxBuffer: 1024 * 1024 * 50, // 50MB
       env: {
         ...process.env,
