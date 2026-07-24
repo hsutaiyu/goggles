@@ -39,6 +39,7 @@ export interface AnnotationSession {
   userAgent: string;
   annotations: Annotation[];
   workDir?: string;
+  mode?: 'project' | 'ask'; // default: 'project'
   globalScreenshot?: string; // base64
   annotatedOverlayScreenshot?: string; // base64
 }

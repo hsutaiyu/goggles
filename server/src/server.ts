@@ -5,7 +5,7 @@ import { join, resolve } from 'path';
 import { config } from './config.js';
 import { authMiddleware } from './auth.js';
 import { processScreenshots } from './screenshot-processor.js';
-import { generatePrompt, type ScreenshotPaths } from './prompt-generator.js';
+import { generatePrompt, generateAskPrompt, type ScreenshotPaths } from './prompt-generator.js';
 import type { AnnotationSession } from './types.js';
 
 const app = express();
@@ -27,9 +27,17 @@ app.post('/api/annotate', async (req: Request, res: Response) => {
   }
 
   const sessionId = payload.sessionId;
-  const workDir = payload.workDir ? resolve(payload.workDir) : resolve(process.cwd(), '..');
+  const mode = payload.mode === 'ask' ? 'ask' : 'project';
+  // In ask mode there is no project: the agent runs in the goggles workspace
+  // purely to answer questions about the screenshots, not to edit code.
+  const workDir =
+    mode === 'ask'
+      ? config.workspace
+      : payload.workDir
+        ? resolve(payload.workDir)
+        : resolve(process.cwd(), '..');
 
-  console.log(`[Goggles] Received annotations for session ${sessionId} (workDir: ${workDir})`);
+  console.log(`[Goggles] Received annotations for session ${sessionId} (mode: ${mode}, workDir: ${workDir})`);
 
   try {
     const sessionDir = join(config.workspace, 'sessions', sessionId);
@@ -46,7 +54,7 @@ app.post('/api/annotate', async (req: Request, res: Response) => {
 
     const paths: ScreenshotPaths = { global: globalPath, overlay: overlayPath, zones };
 
-    const prompt = generatePrompt(payload, paths);
+    const prompt = mode === 'ask' ? generateAskPrompt(payload, paths) : generatePrompt(payload, paths);
     const promptPath = join(sessionDir, 'prompt.md');
     await writeFile(promptPath, prompt, 'utf-8');
 

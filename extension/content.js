@@ -19,6 +19,7 @@ let tagBubble = null;
 let activeCommentCard = null;
 let pins = new Map();
 let _annotationMode = false;
+let currentMode = 'project'; // 'project' | 'ask'
 let panel = null;
 let panelRoot = null;
 let fab = null;
@@ -68,6 +69,10 @@ const PANEL_HTML = `
       <span id="goggles-status" class="status disconnected">napping</span>
       <button id="goggles-close-panel" class="close-button" title="Close">×</button>
     </header>
+    <div class="mode-switch">
+      <button id="goggles-mode-project" class="mode-option active" title="annotate a project, agent edits your code">project</button>
+      <button id="goggles-mode-ask" class="mode-option" title="just show the AI your screen and chat">ask</button>
+    </div>
     <button id="goggles-toggle-mode" class="mode-toggle">start tagging</button>
     <section class="settings">
       <div class="token-row">
@@ -91,6 +96,10 @@ const PANEL_HTML = `
       </ul>
     </section>
     <div id="goggles-send-status" class="send-status"></div>
+    <section class="response" id="goggles-response-section" hidden>
+      <h2>agent says</h2>
+      <div id="goggles-response-text" class="response-text"></div>
+    </section>
     <footer>
       <button id="goggles-send" class="send-button">send</button>
       <p class="privacy">screenshots stay on your computer, but avoid sensitive pages, 'kay?</p>
@@ -177,6 +186,26 @@ const PANEL_CSS = `
   }
   .status.connected { background: rgba(0, 212, 255, 0.14); color: #00d4ff; box-shadow: 0 0 8px rgba(0, 212, 255, 0.15); }
   .status.disconnected { background: rgba(255, 82, 82, 0.12); color: #ff5252; }
+  .mode-switch { display: flex; gap: 6px; margin-bottom: 12px; }
+  .mode-option {
+    flex: 1;
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 6px;
+    color: #8b949e;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 6px 0;
+    transition: all 0.15s ease;
+  }
+  .mode-option:hover { color: #c9d1d9; border-color: rgba(255,255,255,0.25); }
+  .mode-option.active {
+    border-color: rgba(0, 212, 255, 0.6);
+    color: #00d4ff;
+    background: rgba(0, 212, 255, 0.08);
+  }
   .mode-toggle {
     background: transparent;
     border: 1px solid rgba(0, 212, 255, 0.45);
@@ -332,6 +361,28 @@ const PANEL_CSS = `
   .send-status.working { color: #00d4ff; }
   .send-status.success { color: #3cf0a8; }
   .send-status.error { color: #ff6b6b; }
+  .response { margin-bottom: 10px; }
+  .response h2 {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    margin: 0 0 6px;
+    text-transform: uppercase;
+    color: #8b949e;
+  }
+  .response-text {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 8px;
+    color: #c9d1d9;
+    font-size: 11px;
+    line-height: 1.5;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
   footer {
     margin-top: auto;
     padding-top: 12px;
@@ -550,6 +601,8 @@ function createFab(initialRight, initialTop) {
 function bindPanelEvents() {
   const root = panelRoot;
   root.getElementById('goggles-toggle-mode').addEventListener('click', toggleAnnotationModeFromPanel);
+  root.getElementById('goggles-mode-project').addEventListener('click', () => applyMode('project'));
+  root.getElementById('goggles-mode-ask').addEventListener('click', () => applyMode('ask'));
   root.getElementById('goggles-save-token').addEventListener('click', saveTokenFromPanel);
   root.getElementById('goggles-pick-workdir').addEventListener('click', pickWorkDirFromPanel);
   root.getElementById('goggles-workdir').addEventListener('change', saveWorkDirFromPanel);
@@ -557,12 +610,32 @@ function bindPanelEvents() {
   root.getElementById('goggles-close-panel').addEventListener('click', closePanel);
 }
 
+function applyMode(mode) {
+  currentMode = mode === 'ask' ? 'ask' : 'project';
+  const isAsk = currentMode === 'ask';
+
+  const projectButton = panelRoot?.getElementById('goggles-mode-project');
+  const askButton = panelRoot?.getElementById('goggles-mode-ask');
+  const workdirRow = panelRoot?.querySelector('.workdir-row');
+  const responseSection = panelRoot?.getElementById('goggles-response-section');
+  const sendButton = panelRoot?.getElementById('goggles-send');
+
+  if (projectButton) projectButton.classList.toggle('active', !isAsk);
+  if (askButton) askButton.classList.toggle('active', isAsk);
+  if (workdirRow) workdirRow.style.display = isAsk ? 'none' : 'flex';
+  if (responseSection) responseSection.hidden = !isAsk;
+  if (sendButton) sendButton.textContent = isAsk ? 'ask' : 'send';
+
+  browser.storage.local.set({ gogglesMode: currentMode }).catch(() => {});
+}
+
 async function loadPanelSettings() {
-  const stored = await browser.storage.local.get(['gogglesToken', 'gogglesWorkDir']);
+  const stored = await browser.storage.local.get(['gogglesToken', 'gogglesWorkDir', 'gogglesMode']);
   const tokenInput = panelRoot.getElementById('goggles-token');
   if (tokenInput) tokenInput.value = stored.gogglesToken ?? '';
   const workDirInput = panelRoot.getElementById('goggles-workdir');
   if (workDirInput) workDirInput.value = stored.gogglesWorkDir ?? '';
+  applyMode(stored.gogglesMode ?? 'project');
 }
 
 async function saveTokenFromPanel() {
@@ -639,22 +712,31 @@ async function sendAnnotationsFromPanel() {
   }
 
   sendButton.disabled = true;
-  status.textContent = 'sending...';
+  status.textContent = currentMode === 'ask' ? 'asking...' : 'sending...';
   status.className = 'send-status working';
 
   const pinArray = Array.from(pins.values());
-  const workDir = await getWorkDir();
+  const workDir = currentMode === 'ask' ? '' : await getWorkDir();
 
   try {
     const result = await browser.runtime.sendMessage({
       type: 'SEND_ANNOTATIONS',
       pins: pinArray,
       workDir,
+      mode: currentMode,
     });
 
     if (result.success) {
-      status.textContent = 'sent! check the server output or your project files.';
-      status.className = 'send-status success';
+      if (currentMode === 'ask') {
+        status.textContent = '';
+        status.className = 'send-status';
+        const responseText = panelRoot.getElementById('goggles-response-text');
+        const reply = (result.output ?? '').trim();
+        responseText.textContent = reply || "(the agent didn't say anything)";
+      } else {
+        status.textContent = 'sent! check the server output or your project files.';
+        status.className = 'send-status success';
+      }
       clearPins();
     } else {
       status.textContent = `couldn't send: ${result.error}`;
@@ -724,6 +806,7 @@ function setAnnotationMode(enabled) {
     }
     document.addEventListener('mousemove', onMouseMove, { passive: true });
     document.addEventListener('click', onElementClick, true);
+    document.addEventListener('keydown', onAnnotationKeyDown, true);
   } else {
     document.body.classList.remove('goggles-annotation-active');
     showPanel();
@@ -733,7 +816,50 @@ function setAnnotationMode(enabled) {
     }
     document.removeEventListener('mousemove', onMouseMove);
     document.removeEventListener('click', onElementClick, true);
+    document.removeEventListener('keydown', onAnnotationKeyDown, true);
+    closeActiveCommentCard();
     hideHighlight();
+  }
+}
+
+function onAnnotationKeyDown(event) {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  requestAnnotationModeToggle();
+}
+
+function closeActiveCommentCard() {
+  if (activeCommentCard) {
+    activeCommentCard.remove();
+    activeCommentCard = null;
+  }
+}
+
+// Remove every trace of goggles from the page. The content script stays
+// loaded, so ACTIVATE_GOGGLES rebuilds the UI fresh from the extension menu.
+function teardownGoggles() {
+  if (_annotationMode) setAnnotationMode(false);
+  closeActiveCommentCard();
+  clearPins();
+  if (healthCheckInterval) {
+    clearInterval(healthCheckInterval);
+    healthCheckInterval = null;
+  }
+  if (overlay) {
+    overlay.remove();
+    overlay = null;
+    highlightBox = null;
+    tagBubble = null;
+  }
+  if (panel) {
+    panel.remove();
+    panel = null;
+    panelRoot = null;
+  }
+  if (fab) {
+    fab.remove();
+    fab = null;
   }
 }
 
@@ -1062,6 +1188,10 @@ function openCommentCard(pin) {
   input.focus();
 
   const typeSelect = card.querySelector('#goggles-comment-type');
+  // Ask mode has no categories — the note is the whole message.
+  if (currentMode === 'ask') {
+    typeSelect.style.display = 'none';
+  }
   typeSelect.value = pin.type;
 
   card.querySelector('#goggles-save-comment').addEventListener('click', () => {
@@ -1107,13 +1237,7 @@ browser.runtime.onMessage.addListener((message) => {
   if (message.type === 'ACTIVATE_GOGGLES') {
     showPanel();
   } else if (message.type === 'DEACTIVATE_GOGGLES') {
-    hidePanel();
-    setAnnotationMode(false);
-    clearPins();
-    if (healthCheckInterval) {
-      clearInterval(healthCheckInterval);
-      healthCheckInterval = null;
-    }
+    teardownGoggles();
   } else if (message.type === 'SET_ANNOTATION_MODE') {
     setAnnotationMode(message.enabled);
   }

@@ -24,6 +24,9 @@ function makeContentEnv() {
       getURL: (path) => `moz-extension://mock/${path}`,
       sendMessage: (message) => {
         sentMessages.push(message);
+        if (message.type === 'SEND_ANNOTATIONS') {
+          return Promise.resolve({ success: true, output: 'hello from the agent' });
+        }
         return Promise.resolve({});
       },
       onMessage: {
@@ -182,5 +185,113 @@ describe('comment card click-through (pin-under-popup regression)', () => {
     assert.equal(pinCount(), '1', 'clicking inside the comment card must not create a pin');
     const pins = document.getElementById('goggles-overlay').querySelectorAll('.goggles-pin');
     assert.equal(pins.length, 1);
+  });
+});
+
+describe('full teardown (X button) and relaunch', () => {
+  it('DEACTIVATE_GOGGLES removes all UI; ACTIVATE_GOGGLES rebuilds it', () => {
+    const { dom, getHandler } = makeContentEnv();
+    const { document, MouseEvent } = dom.window;
+    const handler = getHandler();
+
+    handler({ type: 'ACTIVATE_GOGGLES' });
+    handler({ type: 'SET_ANNOTATION_MODE', enabled: true });
+
+    // Drop a pin so the overlay and a pin element exist.
+    const pageButton = document.createElement('button');
+    document.body.appendChild(pageButton);
+    document.elementFromPoint = () => pageButton;
+    pageButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+    assert.ok(document.getElementById('goggles-panel-host'));
+    assert.ok(document.getElementById('goggles-fab'));
+    assert.ok(document.getElementById('goggles-overlay'));
+    assert.ok(document.getElementById('goggles-comment-card'));
+
+    handler({ type: 'DEACTIVATE_GOGGLES' });
+    assert.equal(document.getElementById('goggles-panel-host'), null, 'panel removed');
+    assert.equal(document.getElementById('goggles-fab'), null, 'FAB removed');
+    assert.equal(document.getElementById('goggles-overlay'), null, 'overlay removed');
+    assert.equal(document.getElementById('goggles-comment-card'), null, 'comment card removed');
+
+    // Relaunch from the extension menu rebuilds everything.
+    handler({ type: 'ACTIVATE_GOGGLES' });
+    assert.ok(document.getElementById('goggles-panel-host'), 'panel rebuilt');
+    assert.ok(document.getElementById('goggles-fab'), 'FAB rebuilt');
+  });
+});
+
+describe('ESC exits tagging mode', () => {
+  it('Escape during annotation mode requests a toggle', () => {
+    const { dom, getHandler, sentMessages } = makeContentEnv();
+    const { document, KeyboardEvent } = dom.window;
+    const handler = getHandler();
+
+    handler({ type: 'ACTIVATE_GOGGLES' });
+    handler({ type: 'SET_ANNOTATION_MODE', enabled: true });
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+
+    const toggles = sentMessages.filter((m) => m.type === 'TOGGLE_ANNOTATION_MODE');
+    assert.equal(toggles.length, 1, 'ESC should request exactly one toggle');
+  });
+
+  it('Escape outside annotation mode does nothing', () => {
+    const { dom, getHandler, sentMessages } = makeContentEnv();
+    const { document, KeyboardEvent } = dom.window;
+    const handler = getHandler();
+
+    handler({ type: 'ACTIVATE_GOGGLES' });
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+
+    const toggles = sentMessages.filter((m) => m.type === 'TOGGLE_ANNOTATION_MODE');
+    assert.equal(toggles.length, 0);
+  });
+});
+
+describe('ask mode', () => {
+  it('hides workdir + categories and sends mode=ask, then shows the reply', async () => {
+    const { dom, getHandler, sentMessages } = makeContentEnv();
+    const { document, MouseEvent } = dom.window;
+    const handler = getHandler();
+    const shadow = () => document.getElementById('goggles-panel-host').shadowRoot;
+
+    handler({ type: 'ACTIVATE_GOGGLES' });
+    // Let loadPanelSettings finish applying the stored mode before we switch.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Switch to ask mode.
+    shadow().getElementById('goggles-mode-ask').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    assert.equal(shadow().querySelector('.workdir-row').style.display, 'none', 'workdir hidden');
+    assert.equal(shadow().getElementById('goggles-send').textContent, 'ask');
+    assert.equal(shadow().getElementById('goggles-response-section').hidden, false, 'response area visible');
+
+    // Tag something.
+    handler({ type: 'SET_ANNOTATION_MODE', enabled: true });
+    const pageButton = document.createElement('button');
+    document.body.appendChild(pageButton);
+    document.elementFromPoint = () => pageButton;
+    pageButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+    // Comment card has no category dropdown in ask mode.
+    const card = document.getElementById('goggles-comment-card');
+    assert.ok(card);
+    assert.equal(card.querySelector('#goggles-comment-type').style.display, 'none', 'no categories');
+    card.querySelector('#goggles-comment-input').value = 'what does this button do?';
+    card.querySelector('#goggles-save-comment').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    // Exit tagging and ask.
+    handler({ type: 'SET_ANNOTATION_MODE', enabled: false });
+    shadow().getElementById('goggles-send').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const send = sentMessages.find((m) => m.type === 'SEND_ANNOTATIONS');
+    assert.ok(send, 'SEND_ANNOTATIONS sent');
+    assert.equal(send.mode, 'ask');
+    assert.equal(send.workDir, '', 'no directory in ask mode');
+    assert.equal(send.pins[0].comment, 'what does this button do?');
+
+    // The reply lands in the response area.
+    assert.equal(shadow().getElementById('goggles-response-text').textContent, 'hello from the agent');
   });
 });

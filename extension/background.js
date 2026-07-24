@@ -80,7 +80,7 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'SEND_ANNOTATIONS') {
       const tabId = sender.tab?.id;
       if (!tabId) return;
-      const result = await sendAnnotationsToServer(tabId, message.pins, message.workDir);
+      const result = await sendAnnotationsToServer(tabId, message.pins, message.workDir, message.mode);
       sendResponse(result);
       return;
     }
@@ -134,7 +134,7 @@ async function pickDirectoryOnServer() {
   }
 }
 
-async function sendAnnotationsToServer(tabId, pins, workDir) {
+async function sendAnnotationsToServer(tabId, pins, workDir, mode) {
   if (!Array.isArray(pins) || pins.length === 0) {
     return { success: false, error: 'no pins to send yet' };
   }
@@ -162,6 +162,7 @@ async function sendAnnotationsToServer(tabId, pins, workDir) {
       userAgent: navigator.userAgent,
       annotations: pins,
       workDir,
+      mode: mode === 'ask' ? 'ask' : 'project',
       globalScreenshot,
       annotatedOverlayScreenshot,
     };
