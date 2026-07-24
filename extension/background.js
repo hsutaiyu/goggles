@@ -77,14 +77,6 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
-    if (message.type === 'SET_ANNOTATION_MODE') {
-      const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
-      if (!activeTab?.id) return;
-      await setAnnotationMode(activeTab.id, message.enabled);
-      sendResponse({ enabled: message.enabled });
-      return;
-    }
-
     if (message.type === 'SEND_ANNOTATIONS') {
       const tabId = sender.tab?.id;
       if (!tabId) return;

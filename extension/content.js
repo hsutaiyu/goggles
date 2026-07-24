@@ -387,11 +387,6 @@ function createPanel() {
 
   bindPanelEvents();
   loadPanelSettings();
-  checkServerHealth();
-  if (healthCheckInterval) {
-    clearInterval(healthCheckInterval);
-  }
-  healthCheckInterval = setInterval(checkServerHealth, 5000);
 
   return panel;
 }
@@ -402,6 +397,10 @@ function showPanel() {
   if (!fab) createFab();
   if (fab) fab.style.display = 'block';
   positionPanel();
+  if (!healthCheckInterval) {
+    checkServerHealth();
+    healthCheckInterval = setInterval(checkServerHealth, 5000);
+  }
 }
 
 function hidePanel() {
@@ -539,7 +538,7 @@ function createFab(initialRight, initialTop) {
     }
     event.stopPropagation();
     if (_annotationMode) {
-      setAnnotationMode(false);
+      requestAnnotationModeToggle();
     } else {
       togglePanel();
     }
@@ -692,7 +691,7 @@ async function checkServerHealth() {
 }
 
 function toggleAnnotationModeFromPanel() {
-  setAnnotationMode(!_annotationMode);
+  requestAnnotationModeToggle();
 }
 
 async function saveUiState(partial) {
@@ -736,8 +735,19 @@ function setAnnotationMode(enabled) {
     document.removeEventListener('click', onElementClick, true);
     hideHighlight();
   }
+}
 
-  browser.runtime.sendMessage({ type: 'SET_ANNOTATION_MODE', enabled }).catch(() => {});
+// Route toggle requests through the background so every frame in the tab
+// receives one SET_ANNOTATION_MODE broadcast. The content script must never
+// send that message itself: the background would rebroadcast it to all
+// frames, each frame would echo it back, and the loop would flood the
+// browser with messages (this is what froze Zen at 7+ GB).
+async function requestAnnotationModeToggle() {
+  try {
+    await browser.runtime.sendMessage({ type: 'TOGGLE_ANNOTATION_MODE' });
+  } catch (error) {
+    console.error('[Goggles] Failed to toggle annotation mode:', error);
+  }
 }
 
 function ensureOverlay() {
@@ -831,7 +841,7 @@ function isInsideOurUI(node) {
 
   let current = node;
   while (current) {
-    if (current === panelHost || current === fab || current === overlay) return true;
+    if (current === panelHost || current === fab || current === overlay || current === activeCommentCard) return true;
     if (current === document.body || current === document.documentElement) return false;
     if (current.parentNode) {
       current = current.parentNode;
@@ -1001,6 +1011,7 @@ function openCommentCard(pin) {
   }
 
   const card = document.createElement('div');
+  card.id = 'goggles-comment-card';
   card.style.position = 'fixed';
   card.style.zIndex = '2147483647';
   card.style.background = 'rgba(11, 13, 16, 0.98)';
@@ -1099,6 +1110,10 @@ browser.runtime.onMessage.addListener((message) => {
     hidePanel();
     setAnnotationMode(false);
     clearPins();
+    if (healthCheckInterval) {
+      clearInterval(healthCheckInterval);
+      healthCheckInterval = null;
+    }
   } else if (message.type === 'SET_ANNOTATION_MODE') {
     setAnnotationMode(message.enabled);
   }
