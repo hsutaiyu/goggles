@@ -19,9 +19,6 @@ function formatComputedStyles(styles: Record<string, string>): string {
 
 function formatAnnotation(annotation: Annotation, zoneFilename?: string): string {
   const el = annotation.element;
-  const sourceMap = el.sourceMap
-    ? `file: ${el.sourceMap.file ?? 'unknown'}, line: ${el.sourceMap.line ?? 'unknown'}, column: ${el.sourceMap.column ?? 'unknown'}`
-    : 'Not available';
 
   return `## Annotation: ${el.tagName} — ${el.selector}
 
@@ -33,7 +30,6 @@ function formatAnnotation(annotation: Annotation, zoneFilename?: string): string
 - XPath: \`${el.xpath}\`
 - Text Content: "${el.textContent}"
 - DOM Path: \`${el.domPath.join(' > ')}\`
-- Source Map: ${sourceMap}
 
 **Current Computed Styles**:
 ${formatComputedStyles(el.computedStyles)}

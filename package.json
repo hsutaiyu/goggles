@@ -11,18 +11,11 @@
     "test": "npm run test:server && npm run test:extension",
     "test:server": "cd server && npm test",
     "test:extension": "cd extension && npx --yes node --test tests/**/*.test.js",
-    "test:all": "npm run test",
     "check": "npm run lint && npm run test",
-    "dev": "concurrently --names server,watcher --prefix-colors blue,green \"cd server && npx tsx src/server.ts\" \"cd server && npm run watch\"",
-    "dev:yolo": "concurrently --names server,watcher --prefix-colors blue,green \"cd server && npx tsx src/server.ts\" \"cd server && npm run watch:yolo\"",
-    "dev:watch": "concurrently --names server,watcher --prefix-colors blue,green \"cd server && npm run dev\" \"cd server && npm run watch\"",
-    "dev:watch:yolo": "concurrently --names server,watcher --prefix-colors blue,green \"cd server && npm run dev\" \"cd server && npm run watch:yolo\"",
-    "watch": "cd server && npm run watch",
-    "watch:yolo": "cd server && npm run watch:yolo"
+    "dev": "cd server && npm run dev"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
-    "concurrently": "^10.0.3",
     "eslint": "^9.17.0",
     "jsdom": "^29.1.1"
   },

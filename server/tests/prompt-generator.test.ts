@@ -23,7 +23,7 @@ describe('generatePrompt', () => {
             tagName: 'BUTTON',
             textContent: 'Submit',
             attributes: { class: 'primary' },
-            computedStyles: { color: 'rgb(0, 0, 0)', backgroundColor: 'rgb(255, 255, 255)' },
+            computedStyles: { color: 'rgb(0, 0, 0)', 'background-color': 'rgb(255, 255, 255)' },
             boundingBox: { x: 10, y: 20, width: 100, height: 40 },
             domPath: ['body', 'button.primary'],
           },

@@ -10,9 +10,10 @@ export default [
       globals: {
         browser: 'readonly',
         chrome: 'readonly',
+        console: 'readonly',
         document: 'readonly',
         window: 'readonly',
-        console: 'readonly',
+        ShadowRoot: 'readonly',
         fetch: 'readonly',
         setInterval: 'readonly',
         clearInterval: 'readonly',

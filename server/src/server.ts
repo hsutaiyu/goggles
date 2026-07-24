@@ -1,14 +1,12 @@
 import express, { type Request, type Response } from 'express';
-import { exec } from 'child_process';
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { execFile } from 'child_process';
+import { mkdir, writeFile } from 'fs/promises';
 import { join, resolve } from 'path';
 import { config } from './config.js';
 import { authMiddleware } from './auth.js';
 import { processScreenshots } from './screenshot-processor.js';
 import { generatePrompt, type ScreenshotPaths } from './prompt-generator.js';
-import * as sessionStore from './store.js';
 import type { AnnotationSession } from './types.js';
-import { readLatestSession, writeLatestSession, deleteSessionFolder, clearLatestSession } from './latest-session.js';
 
 const app = express();
 
@@ -21,66 +19,56 @@ app.get('/api/health', (_req, res) => {
 app.use('/api', authMiddleware);
 
 app.post('/api/annotate', async (req: Request, res: Response) => {
+  const payload = req.body as AnnotationSession;
+
+  if (!payload.sessionId || !payload.pageUrl || !Array.isArray(payload.annotations)) {
+    res.status(400).json({ error: 'Invalid payload' });
+    return;
+  }
+
+  const sessionId = payload.sessionId;
+  const workDir = payload.workDir ? resolve(payload.workDir) : resolve(process.cwd(), '..');
+
+  console.log(`[Goggles] Received annotations for session ${sessionId} (workDir: ${workDir})`);
+
   try {
-    const payload = req.body as AnnotationSession;
-
-    if (!payload.sessionId || !payload.pageUrl || !Array.isArray(payload.annotations)) {
-      res.status(400).json({ error: 'Invalid payload' });
-      return;
-    }
-
-    const sessionId = payload.sessionId;
-    console.log(`[Goggles] Received annotations for session ${sessionId}${payload.workDir ? ` (workDir: ${payload.workDir})` : ''}`);
-
     const sessionDir = join(config.workspace, 'sessions', sessionId);
     await mkdir(sessionDir, { recursive: true });
-
-    const imageWidth = payload.viewport.width;
-    const imageHeight = payload.viewport.height;
 
     const { globalPath, overlayPath, zones } = await processScreenshots(
       sessionDir,
       payload.globalScreenshot,
       payload.annotatedOverlayScreenshot,
       payload.annotations,
-      imageWidth,
-      imageHeight
+      payload.viewport.width,
+      payload.viewport.height
     );
 
-    const paths: ScreenshotPaths = {
-      global: globalPath,
-      overlay: overlayPath,
-      zones,
-    };
+    const paths: ScreenshotPaths = { global: globalPath, overlay: overlayPath, zones };
 
     const prompt = generatePrompt(payload, paths);
     const promptPath = join(sessionDir, 'prompt.md');
     await writeFile(promptPath, prompt, 'utf-8');
 
-    const storedSession = {
-      session: payload,
-      promptPath,
-      globalScreenshotPath: globalPath,
-      annotatedOverlayScreenshotPath: overlayPath,
-      zoneScreenshotPaths: Object.fromEntries(zones.map((z) => [z.annotationId, z.path])),
-      consumed: false,
-    };
-    sessionStore.saveSession(sessionId, storedSession);
+    console.log(`[Goggles] Saved session to ${sessionDir}`);
 
-    await writeLatestSession({
+    const kimiArgs = buildKimiArgs(workDir, prompt, paths);
+    console.log(`[Goggles] Spawning kimi ${kimiArgs.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`);
+
+    const { stdout, stderr, exitCode } = await runKimi(kimiArgs);
+
+    const output = stdout || stderr || '(no output)';
+
+    res.json({
       sessionId,
-      promptPath,
-      globalScreenshotPath: globalPath,
-      annotatedOverlayScreenshotPath: overlayPath,
-      zoneScreenshotPaths: storedSession.zoneScreenshotPaths,
-      workDir: payload.workDir,
-      timestamp: payload.timestamp,
+      status: exitCode === 0 ? 'done' : 'error',
+      exitCode,
+      output,
+      path: sessionDir,
     });
-
-    res.json({ sessionId, status: 'received', path: sessionDir });
   } catch (error) {
-    console.error('Error processing annotation:', error);
-    res.status(500).json({ error: 'Failed to process annotation' });
+    console.error('[Goggles] Error processing annotation:', error);
+    res.status(500).json({ error: 'Failed to process annotation', message: (error as Error).message });
   }
 });
 
@@ -93,9 +81,12 @@ app.post('/api/pick-directory', async (_req: Request, res: Response) => {
     '  return "__CANCELLED__"',
     'end try',
   ];
-  const args = scriptLines.map((line) => `-e ${JSON.stringify(line)}`).join(' ');
+  const args: string[] = [];
+  for (const line of scriptLines) {
+    args.push('-e', line);
+  }
 
-  exec(`osascript ${args}`, (error, stdout) => {
+  execFile('osascript', args, (error, stdout) => {
     if (error) {
       console.error('Folder picker failed:', error);
       res.status(500).json({ error: 'Failed to open folder picker' });
@@ -111,44 +102,6 @@ app.post('/api/pick-directory', async (_req: Request, res: Response) => {
     res.json({ path: resolve(trimmed) });
   });
 });
-
-app.post('/api/clear', async (_req: Request, res: Response) => {
-  try {
-    const latest = await readLatestSession();
-    if (latest?.sessionId) {
-      await deleteSessionFolder(latest.sessionId);
-    }
-    await clearLatestSession();
-    res.json({ success: true });
-  } catch (error) {
-    console.error('Error clearing session:', error);
-    res.status(500).json({ success: false, error: 'Failed to clear session files' });
-  }
-});
-
-app.get('/api/response/:sessionId', async (req: Request, res: Response) => {
-  try {
-    const { sessionId } = req.params;
-    if (!sessionId || typeof sessionId !== 'string') {
-      res.status(400).json({ error: 'Invalid session ID' });
-      return;
-    }
-
-    const responsePath = join(config.workspace, `response-${sessionId}.md`);
-    const content = await readFile(responsePath, 'utf-8');
-    res.json({ sessionId, ready: true, content });
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') {
-      res.json({ ready: false });
-      return;
-    }
-    console.error('Error reading response:', error);
-    res.status(500).json({ error: 'Failed to read response' });
-  }
-});
-
-// HTTP MCP server is disabled in favor of stdio MCP. See mcp-stdio.ts.
 
 app.use((err: Error, _req: Request, res: Response, _next: express.NextFunction) => {
   console.error('Express error handler:', err);
@@ -167,5 +120,65 @@ process.on('SIGINT', () => {
     process.exit(0);
   });
 });
+
+function buildKimiArgs(workDir: string, prompt: string, paths: ScreenshotPaths): string[] {
+  const imagePaths = [
+    paths.global,
+    paths.overlay,
+    ...paths.zones.map((z) => z.path),
+  ].filter((p): p is string => typeof p === 'string');
+
+  // Pass the prompt via a single --prompt argument. Kimi CLI supports image
+  // paths as positional arguments or as file attachments; here we include the
+  // screenshot paths after the prompt so the CLI can read them as context.
+  const args = ['--work-dir', workDir, '--prompt', prompt];
+
+  for (const imagePath of imagePaths) {
+    args.push('--image', imagePath);
+  }
+
+  args.push('--yolo');
+  args.push('--print');
+
+  return args;
+}
+
+interface KimiResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+}
+
+async function runKimi(args: string[]): Promise<KimiResult> {
+  return new Promise((resolve, reject) => {
+    const child = execFile('kimi', args, {
+      maxBuffer: 1024 * 1024 * 50, // 50MB
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        FORCE_COLOR: '0',
+      },
+    });
+
+    let stdout = '';
+    let stderr = '';
+
+    child.stdout?.on('data', (chunk) => {
+      stdout += chunk.toString('utf-8');
+    });
+
+    child.stderr?.on('data', (chunk) => {
+      stderr += chunk.toString('utf-8');
+    });
+
+    child.on('error', (error) => {
+      reject(error);
+    });
+
+    child.on('close', (exitCode) => {
+      resolve({ stdout, stderr, exitCode: exitCode ?? -1 });
+    });
+  });
+}
 
 export { server };

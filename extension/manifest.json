@@ -22,7 +22,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["lib/selector-generator.js", "lib/source-maps.js", "content.js"],
+      "js": ["lib/selector-generator.js", "content.js"],
       "run_at": "document_end",
       "all_frames": true
     }
@@ -40,8 +40,8 @@
   "commands": {
     "_execute_browser_action": {
       "suggested_key": {
-        "default": "Ctrl+Shift+Y",
-        "mac": "Command+Shift+Y"
+        "default": "Ctrl+Shift+I",
+        "mac": "Command+Shift+I"
       },
       "description": "Toggle Goggles panel"
     }

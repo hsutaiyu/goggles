@@ -19,12 +19,6 @@ export interface ElementContext {
   computedStyles: Record<string, string>;
   boundingBox: BoundingBox;
   domPath: string[];
-  sourceMap?: {
-    file?: string;
-    line?: number;
-    column?: number;
-    sourceMapUrl?: string;
-  };
 }
 
 export interface Annotation {
@@ -47,13 +41,4 @@ export interface AnnotationSession {
   workDir?: string;
   globalScreenshot?: string; // base64
   annotatedOverlayScreenshot?: string; // base64
-}
-
-export interface StoredSession {
-  session: AnnotationSession;
-  promptPath: string;
-  globalScreenshotPath?: string;
-  annotatedOverlayScreenshotPath?: string;
-  zoneScreenshotPaths: Record<string, string>;
-  consumed: boolean;
 }
