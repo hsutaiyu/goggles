@@ -366,3 +366,97 @@ describe('background-routed health check and configurable server URL', () => {
     assert.equal(fetchedUrls[1], 'http://localhost:9999/api/health');
   });
 });
+
+describe('cross-browser Manifest V3 compatibility (Chrome + Firefox/Zen)', () => {
+  it('manifest.json declares unified MV3 fields for Chrome and Firefox/Zen', () => {
+    const manifest = JSON.parse(readFileSync(join(__dirname, '..', 'manifest.json'), 'utf-8'));
+    assert.equal(manifest.manifest_version, 3);
+    assert.equal(manifest.background.service_worker, 'background.js');
+    assert.deepEqual(manifest.background.scripts, ['background.js']);
+    assert.ok(manifest.permissions.includes('scripting'));
+    assert.ok(manifest.action, 'uses MV3 action');
+    assert.ok(manifest.commands._execute_action, 'uses MV3 _execute_action command');
+    assert.ok(Array.isArray(manifest.web_accessible_resources) && manifest.web_accessible_resources[0].matches);
+  });
+
+  it('content and background scripts operate under Chrome-only MV3 globals', async () => {
+    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
+      runScripts: 'outside-only',
+      url: 'https://example.com/',
+    });
+    const sentMessages = [];
+    let contentHandler = null;
+    dom.window.chrome = {
+      runtime: {
+        getURL: (p) => `chrome-extension://mock/${p}`,
+        sendMessage: async (m) => {
+          sentMessages.push(m);
+          return m.type === 'CHECK_HEALTH' ? { online: true, agent: 'codex' } : {};
+        },
+        onMessage: { addListener: (fn) => { contentHandler = fn; } },
+      },
+      storage: { local: { get: async () => ({}), set: async () => {} } },
+    };
+    dom.window.setInterval = () => 0;
+    dom.window.clearInterval = () => {};
+    dom.window.setTimeout = () => 0;
+
+    dom.window.eval(selectorSource);
+    dom.window.eval(contentSource);
+    contentHandler({ type: 'ACTIVATE_GOGGLES' });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(sentMessages.some((m) => m.type === 'CHECK_HEALTH'));
+
+    // Background script with Chrome-only MV3 APIs (action, scripting, captureVisibleTab)
+    const bgDom = new JSDOM('<!DOCTYPE html><html><body></body></html>', { runScripts: 'outside-only' });
+    let bgHandler = null;
+    let captureWindowId = null;
+    let scriptingCalled = false;
+    bgDom.window.fetch = async () => ({
+      ok: true,
+      json: async () => ({ status: 'ok', agent: 'codex', output: 'done' }),
+    });
+    bgDom.window.chrome = {
+      action: { onClicked: { addListener: () => {} } },
+      runtime: {
+        onMessage: { addListener: (fn) => { bgHandler = fn; } },
+        onInstalled: { addListener: () => {} },
+      },
+      scripting: {
+        executeScript: async () => {
+          scriptingCalled = true;
+          return [{ result: { width: 1280, height: 720 } }];
+        },
+      },
+      tabs: {
+        query: async () => [{ id: 7, windowId: 42, url: 'https://example.com/' }],
+        sendMessage: async () => {},
+        get: async () => ({ id: 7, windowId: 42, url: 'https://example.com/', title: 'Example' }),
+        captureVisibleTab: async (winId) => {
+          captureWindowId = winId;
+          return 'data:image/png;base64,BBBB';
+        },
+        onRemoved: { addListener: () => {} },
+        onUpdated: { addListener: () => {} },
+      },
+      storage: {
+        local: {
+          get: async () => ({ gogglesToken: 'secret-token' }),
+          set: async () => {},
+        },
+      },
+    };
+    bgDom.window.eval(backgroundSource);
+
+    const result = await new Promise((resolve) => {
+      bgHandler(
+        { type: 'SEND_ANNOTATIONS', pins: [{ id: 1, comment: 'check padding' }], workDir: '/repo', mode: 'project' },
+        { tab: { id: 7 } },
+        resolve,
+      );
+    });
+    assert.equal(result.success, true);
+    assert.equal(scriptingCalled, true, 'must use chrome.scripting.executeScript in MV3');
+    assert.equal(captureWindowId, 42, 'must use chrome.tabs.captureVisibleTab with windowId');
+  });
+});

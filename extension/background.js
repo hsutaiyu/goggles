@@ -1,9 +1,12 @@
+const ext = typeof browser !== 'undefined' ? browser : chrome;
+const actionApi = ext.action ?? ext.browserAction;
+
 const ACTIVE_SESSIONS = new Map();
 const DEFAULT_SERVER_URL = 'http://127.0.0.1:8766';
 const LOCAL_SERVER_RE = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/;
 
 async function getServerUrl() {
-  const { gogglesServerUrl } = await browser.storage.local.get(['gogglesServerUrl']);
+  const { gogglesServerUrl } = await ext.storage.local.get(['gogglesServerUrl']);
   const trimmed = typeof gogglesServerUrl === 'string' ? gogglesServerUrl.trim().replace(/\/+$/, '') : '';
   if (trimmed && LOCAL_SERVER_RE.test(trimmed)) {
     return trimmed;
@@ -17,7 +20,7 @@ async function setAnnotationMode(tabId, enabled) {
   ACTIVE_SESSIONS.set(tabId, session);
 
   try {
-    await browser.tabs.sendMessage(tabId, { type: 'SET_ANNOTATION_MODE', enabled });
+    await ext.tabs.sendMessage(tabId, { type: 'SET_ANNOTATION_MODE', enabled });
   } catch (error) {
     console.error('[Goggles] Failed to send SET_ANNOTATION_MODE to tab', tabId, error);
   }
@@ -30,21 +33,21 @@ async function toggleAnnotationMode(tabId) {
   return nextEnabled;
 }
 
-browser.browserAction.onClicked.addListener(async () => {
-  const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
+actionApi.onClicked.addListener(async () => {
+  const [activeTab] = await ext.tabs.query({ active: true, currentWindow: true });
   if (!activeTab?.id || !isInjectableUrl(activeTab.url)) {
     console.warn('[Goggles] No injectable active tab found');
     return;
   }
   const targetTabId = activeTab.id;
 
-  const state = await browser.storage.local.get(['gogglesActive', 'activeTabId']);
+  const state = await ext.storage.local.get(['gogglesActive', 'activeTabId']);
   const isCurrentlyActive = state.gogglesActive && state.activeTabId === targetTabId;
 
   if (isCurrentlyActive) {
-    await browser.storage.local.set({ gogglesActive: false, activeTabId: null });
+    await ext.storage.local.set({ gogglesActive: false, activeTabId: null });
     try {
-      await browser.tabs.sendMessage(targetTabId, { type: 'DEACTIVATE_GOGGLES' });
+      await ext.tabs.sendMessage(targetTabId, { type: 'DEACTIVATE_GOGGLES' });
     } catch {
       // Content script not loaded; state will be picked up on next load.
     }
@@ -53,15 +56,15 @@ browser.browserAction.onClicked.addListener(async () => {
 
   if (state.gogglesActive && state.activeTabId) {
     try {
-      await browser.tabs.sendMessage(state.activeTabId, { type: 'DEACTIVATE_GOGGLES' });
+      await ext.tabs.sendMessage(state.activeTabId, { type: 'DEACTIVATE_GOGGLES' });
     } catch {
       // Previous tab may be gone.
     }
   }
 
-  await browser.storage.local.set({ gogglesActive: true, activeTabId: targetTabId });
+  await ext.storage.local.set({ gogglesActive: true, activeTabId: targetTabId });
   try {
-    await browser.tabs.sendMessage(targetTabId, { type: 'ACTIVATE_GOGGLES' });
+    await ext.tabs.sendMessage(targetTabId, { type: 'ACTIVATE_GOGGLES' });
   } catch {
     // Content script not loaded; state will be picked up on next load.
   }
@@ -72,16 +75,19 @@ function isInjectableUrl(url) {
   return !(
     url.startsWith('about:') ||
     url.startsWith('chrome:') ||
+    url.startsWith('chrome-extension:') ||
+    url.startsWith('edge:') ||
+    url.startsWith('brave:') ||
     url.startsWith('moz-extension:') ||
     url.startsWith('data:') ||
     url.startsWith('javascript:')
   );
 }
 
-browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     if (message.type === 'TOGGLE_ANNOTATION_MODE') {
-      const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
+      const [activeTab] = await ext.tabs.query({ active: true, currentWindow: true });
       if (!activeTab?.id) return;
       const enabled = await toggleAnnotationMode(activeTab.id);
       sendResponse({ enabled });
@@ -109,10 +115,10 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === 'DEACTIVATE_GOGGLES') {
-      await browser.storage.local.set({ gogglesActive: false, activeTabId: null });
+      await ext.storage.local.set({ gogglesActive: false, activeTabId: null });
       if (sender.tab?.id) {
         try {
-          await browser.tabs.sendMessage(sender.tab.id, { type: 'DEACTIVATE_GOGGLES' });
+          await ext.tabs.sendMessage(sender.tab.id, { type: 'DEACTIVATE_GOGGLES' });
         } catch {
           // Tab may no longer be listening.
         }
@@ -142,7 +148,7 @@ async function checkServerHealth() {
 
 async function pickDirectoryOnServer() {
   try {
-    const { gogglesToken } = await browser.storage.local.get(['gogglesToken']);
+    const { gogglesToken } = await ext.storage.local.get(['gogglesToken']);
     if (!gogglesToken) {
       return { success: false, error: 'no server token set. paste it in the sidebar.' };
     }
@@ -168,24 +174,45 @@ async function pickDirectoryOnServer() {
   }
 }
 
+async function getTabViewportSize(tabId) {
+  if (ext.scripting?.executeScript) {
+    const results = await ext.scripting.executeScript({
+      target: { tabId },
+      func: () => ({ width: window.innerWidth, height: window.innerHeight }),
+    });
+    return results?.[0]?.result ?? { width: 1280, height: 800 };
+  }
+  const [size] = await ext.tabs.executeScript(tabId, {
+    code: '({ width: window.innerWidth, height: window.innerHeight })',
+  });
+  return size ?? { width: 1280, height: 800 };
+}
+
+async function captureTabScreenshot(tab) {
+  if (ext.tabs.captureVisibleTab) {
+    return await ext.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+  }
+  return await ext.tabs.captureTab(tab.id, { format: 'png' });
+}
+
 async function sendAnnotationsToServer(tabId, pins, workDir, mode) {
   if (!Array.isArray(pins) || pins.length === 0) {
     return { success: false, error: 'no pins to send yet' };
   }
 
   try {
-    const tab = await browser.tabs.get(tabId);
-    const [size] = await browser.tabs.executeScript(tabId, { code: '({ width: window.innerWidth, height: window.innerHeight })' });
+    const tab = await ext.tabs.get(tabId);
+    const size = await getTabViewportSize(tabId);
 
     // Capture full-page screenshot
-    const globalScreenshotDataUrl = await browser.tabs.captureTab(tabId, { format: 'png' });
+    const globalScreenshotDataUrl = await captureTabScreenshot(tab);
     const globalScreenshot = dataUrlToBase64(globalScreenshotDataUrl);
 
     // Capture overlay screenshot with pins visible
-    await browser.tabs.sendMessage(tabId, { type: 'SET_ANNOTATION_MODE', enabled: true });
-    const overlayScreenshotDataUrl = await browser.tabs.captureTab(tabId, { format: 'png' });
+    await ext.tabs.sendMessage(tabId, { type: 'SET_ANNOTATION_MODE', enabled: true });
+    const overlayScreenshotDataUrl = await captureTabScreenshot(tab);
     const annotatedOverlayScreenshot = dataUrlToBase64(overlayScreenshotDataUrl);
-    await browser.tabs.sendMessage(tabId, { type: 'SET_ANNOTATION_MODE', enabled: false });
+    await ext.tabs.sendMessage(tabId, { type: 'SET_ANNOTATION_MODE', enabled: false });
 
     const payload = {
       sessionId: generateSessionId(),
@@ -201,7 +228,7 @@ async function sendAnnotationsToServer(tabId, pins, workDir, mode) {
       annotatedOverlayScreenshot,
     };
 
-    const { gogglesToken } = await browser.storage.local.get(['gogglesToken']);
+    const { gogglesToken } = await ext.storage.local.get(['gogglesToken']);
     if (!gogglesToken) {
       return { success: false, error: 'no server token set. paste it in the sidebar.' };
     }
@@ -250,16 +277,16 @@ function generateSessionId() {
   return `${timestamp}-${random}`;
 }
 
-browser.tabs.onRemoved.addListener(async (tabId) => {
+ext.tabs.onRemoved.addListener(async (tabId) => {
   ACTIVE_SESSIONS.delete(tabId);
 
-  const state = await browser.storage.local.get(['gogglesActive', 'activeTabId']);
+  const state = await ext.storage.local.get(['gogglesActive', 'activeTabId']);
   if (state.gogglesActive && state.activeTabId === tabId) {
-    await browser.storage.local.set({ gogglesActive: false, activeTabId: null });
+    await ext.storage.local.set({ gogglesActive: false, activeTabId: null });
   }
 });
 
-browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
+ext.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === 'complete') {
     const session = ACTIVE_SESSIONS.get(tabId);
     if (session?.enabled) {
@@ -269,23 +296,30 @@ browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
 });
 
 async function injectIntoTab(tabId) {
-  const tab = await browser.tabs.get(tabId);
-  if (!tab.url || tab.url.startsWith('about:') || tab.url.startsWith('chrome:') || tab.url.startsWith('moz-extension:')) {
+  const tab = await ext.tabs.get(tabId);
+  if (!isInjectableUrl(tab.url)) {
     return;
   }
   try {
-    await browser.tabs.executeScript(tabId, { file: 'lib/selector-generator.js', runAt: 'document_idle' });
-    await browser.tabs.executeScript(tabId, { file: 'content.js', runAt: 'document_idle' });
+    if (ext.scripting?.executeScript) {
+      await ext.scripting.executeScript({
+        target: { tabId },
+        files: ['lib/selector-generator.js', 'content.js'],
+      });
+    } else {
+      await ext.tabs.executeScript(tabId, { file: 'lib/selector-generator.js', runAt: 'document_idle' });
+      await ext.tabs.executeScript(tabId, { file: 'content.js', runAt: 'document_idle' });
+    }
   } catch (error) {
     console.warn('[Goggles] Failed to inject into tab', tabId, error.message);
   }
 }
 
 async function injectIntoExistingTabs() {
-  const tabs = await browser.tabs.query({});
+  const tabs = await ext.tabs.query({});
   for (const tab of tabs) {
     if (tab.id) await injectIntoTab(tab.id);
   }
 }
 
-browser.runtime.onInstalled?.addListener?.(injectIntoExistingTabs);
+ext.runtime.onInstalled?.addListener?.(injectIntoExistingTabs);

@@ -1,26 +1,125 @@
-# Goggles
+<div align="center">
+  <img alt="Goggles: Chrome, Firefox, and Zen" src="docs/assets/header.png" width="568" height="98">
 
-[![CI](https://github.com/hsutaiyu/goggles/actions/workflows/ci.yml/badge.svg)](https://github.com/hsutaiyu/goggles/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+  <p>
+    <a href="https://github.com/hsutaiyu/goggles/actions/workflows/ci.yml"><img src="https://github.com/hsutaiyu/goggles/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  </p>
 
-Goggles is a Firefox and Zen browser extension paired with a local Node companion server that lets you point directly at live DOM elements and send structured feedback, computed CSS, and cropped screenshots straight to CLI coding agents. Instead of describing where a misaligned button sits in a terminal window, you drop numbered pins on the rendered page and let the agent inspect the exact pixels and selectors.
+  <p>
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="AGENTS.md">Agent Brief</a> ·
+    <a href="#customizing-goggles">Supported Agents</a> ·
+    <a href="#security-and-limitations">Security</a>
+  </p>
+</div>
 
-![Goggles project mode with numbered pins and floating dark panel](docs/assets/demo-project-mode.png)
+---
 
-## Why I built it
+Goggles is a cross-browser Manifest V3 extension (Chrome, Arc, Brave, Edge, Firefox, and Zen) paired with a local server that lets you point at live DOM elements and send selectors, computed CSS, and cropped screenshots straight to your coding agent. Drop numbered pins on any page, add short notes, and let the agent inspect the exact pixels without switching back to a terminal.
 
-Frontend iteration with coding agents breaks down at the translation boundary between browser and terminal. You spot a spacing defect in the viewport, open DevTools to hunt down its selector, copy computed rules by hand, crop a screenshot, and write a paragraph explaining which card you meant.
+![Goggles project mode on a Meridian landing page with numbered pins, an open note card, and the floating panel](docs/assets/demo-project-mode.png)
 
-Goggles collapses that loop into a single visual pass. Click elements on the page to pin them, tag each note by category, and click **send**. Simply put, Goggles packages everything an agent needs to locate and fix a visual issue, then hands that bundle to Claude Code, Codex, Kimi Code, a custom CLI, or saves a clean `prompt.md` on disk if you run no CLI at all.
+## Under the hood
 
-## How it works
+- **Cross-browser Manifest V3 extension (`extension/`):** Works natively on Chromium (`service_worker`) and Gecko (`background.scripts`) from one manifest, renders a Shadow DOM panel on the page, and routes all local HTTP requests through `background.js` so webpages cannot probe your local server.
+- **Local Node/TypeScript companion server (`server/`):** Listens strictly on `127.0.0.1:8766`, validates a 256-bit bearer token with `crypto.timingSafeEqual`, and crops padded element screenshots (`+40px` / `+25%` margin) via `sharp`.
+- **Self-contained session bundles:** Writes full-page PNGs, annotated pin overlays, cropped element zones, selectors, XPath, DOM paths, and computed styles to `.atc/sessions/<id>/prompt.md`.
+- **Pluggable agent runner (`server/src/agent-runner.ts`):** Auto-detects `claude`, `codex`, or `kimi` on `PATH`, runs any custom CLI command, or falls back to `prompt-only` when no CLI is installed.
+
+## Features
+
+| Feature | Why it helps |
+| --- | --- |
+| **Zero DevTools hunting** | Packages clean full-page PNGs, numbered pin overlays, zoomed element crops, CSS selectors, XPath, and computed styles in one click. |
+| **Two built-in workflows** | Switch between **Project mode** (repo edits) and **Ask mode** (read-only on-page Q&A) from the top of the panel. |
+| **Multi-CLI and zero-CLI support** | Runs with Claude Code, Codex, Kimi Code, custom CLI templates, or `prompt-only` bundle export when no agent CLI is installed. |
+| **Local-only security** | Stays strictly on `127.0.0.1` with constant-time token auth, zero external uploads, and preserved settings across browser sessions. |
+
+### Project mode vs. Ask mode
+
+| Mode | Use it for | Agent permissions | Output |
+| --- | --- | --- | --- |
+| **Project mode** | UI fixes, copy edits, spacing tweaks, and layout changes in a local repo | File-edit access scoped to your chosen project directory | Edits applied directly to your codebase + saved `.atc/` session |
+| **Ask mode** | Explaining unfamiliar UI, specs, diagrams, or copy on any webpage | Read-only (`plan` / `read-only` flags); never edits files | Inline answer rendered inside **agent says** in the browser panel |
+
+![Live tagging mode highlighting the Rolling Epoch Lifecycle section with its floating selector tag](docs/assets/demo-hover-highlight.png)
+
+## Quick start
+
+You never need to install packages or configure `.env` files by hand. Let your coding agent set up the local server, then load the extension once in your browser.
+
+Paste this into **Claude Code**, **Codex**, **Antigravity**, **Hermes**, **Cursor**, or your preferred agent harness:
 
 ```text
-Live webpage (Firefox / Zen)
+Clone https://github.com/hsutaiyu/goggles and follow AGENTS.md to set up Goggles for me.
+```
+
+Your agent reads [AGENTS.md](AGENTS.md) and handles the setup with you:
+
+1. Verifies Node.js 20+, installs dependencies, runs the check suite, detects your installed coding CLI (`claude`, `codex`, `kimi`, or `prompt-only`), writes `server/.env` with a fixed 256-bit bearer token, and starts the server on `127.0.0.1:8766`.
+2. Gives you your bearer token and the exact path to load the extension:
+   - **Chrome / Arc / Brave / Edge:** `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select `extension/` *(persists across restarts)*.
+   - **Firefox / Zen:** `about:debugging` → **This Firefox** → **Load Temporary Add-on** → select `extension/manifest.json`.
+3. Press **`Alt+Shift+G`** on any webpage, paste the token once, and start pinning.
+
+<details>
+<summary>Install and run the companion server manually without an agent</summary>
+
+Requires Node.js 20+ and Chrome, Arc, Brave, Edge, Firefox, or Zen Browser:
+
+```bash
+git clone https://github.com/hsutaiyu/goggles.git
+cd goggles
+npm install
+npm run dev
+```
+
+Copy the printed bearer token from the terminal, load `extension/` in Chrome (`chrome://extensions` → **Load unpacked**) or `extension/manifest.json` in Firefox/Zen (`about:debugging` → **Load Temporary Add-on**), press **`Alt+Shift+G`** on any page, and paste the token into the panel.
+
+</details>
+
+## Why I built it this way
+
+Frontend iteration with coding agents used to break down at the boundary between browser and terminal. You would spot a spacing defect in the viewport, open DevTools to hunt down its selector, copy computed rules by hand, crop a screenshot, and write a paragraph explaining which card you meant.
+
+I originally built Goggles in June 2026 for Firefox and Zen, primarily to pair with Kimi Code CLI, when CLI agents like Claude Code and Codex had no native way to see a live browser element you pointed at and before Hermes added its floating desktop HUD mode. Native tooling has moved quickly since then: Claude Code now ships the Claude in Chrome extension (`claude --chrome`), Hermes has a screen-observing HUD overlay, and OpenAI’s Skydive streams continuous desktop video and audio for real-time steering.
+
+I have since added Chrome support through unified Manifest V3 alongside multi-CLI detection so it runs across Chrome, Firefox, and Zen with whichever local agent you use. Even with native options around, I still like having a lightweight, browser- and model-agnostic pin-and-prompt bridge; I built it for myself and had a lot of fun building and using it with CLI agents.
+
+![Goggles ask mode returning an inline explanation of Meridian’s state expiry directly inside the panel](docs/assets/demo-ask-mode.png)
+
+## Customizing Goggles
+
+Tell your agent whenever you want to switch coding runners, move to another port, rotate the bearer token, or point sessions at another directory; it updates `server/.env` and restarts the companion server for you.
+
+Supported `GOGGLES_AGENT` runners (`auto` picks the first installed CLI and falls back to `prompt-only`):
+
+| Runner | CLI invoked | Project mode | Ask mode |
+| --- | --- | --- | --- |
+| `auto` *(default)* | First found of `claude`, `codex`, `kimi`, else `prompt-only` | Matches detected runner | Matches detected runner |
+| `claude` | `claude -p` | `--permission-mode acceptEdits --output-format json --add-dir <session>` | `--permission-mode plan` (read-only) |
+| `codex` | `codex exec` | `-C <workDir> -s workspace-write --add-dir <session>` | `-s read-only` |
+| `kimi` | `kimi -p` | `--output-format stream-json --add-dir <session>` | Conversational prompt, no project dir |
+| `custom` | `GOGGLES_AGENT_CMD` | Interpolates `{prompt_file}`, `{session_dir}`, `{work_dir}`, `{mode}` | Same placeholders plus `GOGGLES_MODE=ask` |
+| `prompt-only` | None | Saves screenshots and `prompt.md`, returns file paths | Saves screenshots and `prompt.md`, previews in panel |
+
+## Security and limitations
+
+- **Localhost only:** The server binds strictly to `127.0.0.1` with constant-time 256-bit bearer auth, and all session artifacts stay inside `.atc/sessions/<id>/` on disk (add `.atc/` to your project’s `.gitignore`).
+- **Unpacked extension loading:** Chrome, Arc, Brave, and Edge keep unpacked extensions installed across restarts. Because Goggles is not published on `addons.mozilla.org`, standard Firefox and Zen reload `extension/manifest.json` via `about:debugging` after a browser restart (a fixed Gecko ID preserves your saved token, folder, and port).
+- **DOM boundaries:** Cross-origin iframes and closed Shadow DOM trees cannot be inspected by content scripts.
+- **Single-turn dispatch:** Each **send** or **ask** click dispatches one self-contained prompt bundle.
+
+<details>
+<summary>How a request flows from browser to agent</summary>
+
+```text
+Live webpage (Chrome / Arc / Brave / Edge / Firefox / Zen)
   │  Shadow DOM panel + numbered pins + CSS/XPath/DOM path + computed styles
   ▼
-Background script (extension/background.js)
-  │  Captures clean full-page PNG + annotated pin-overlay PNG
+Background worker (extension/background.js)
+  │  Captures clean viewport PNG + annotated pin-overlay PNG
   │  Sends authenticated POST to 127.0.0.1:8766 (no page-context CORS needed)
   ▼
 Local companion server (server/src/server.ts)
@@ -34,30 +133,10 @@ Agent runner (server/src/agent-runner.ts)
   └─ prompt-only   → Zero-CLI fallback returning prompt.md path and preview
 ```
 
-## Two workflows
-
-Switch modes at the top of the floating panel:
-
-- **Project mode:** Drop pins categorized as `style`, `content`, `layout`, `interaction`, or `other`, point Goggles at your local project directory, and click **send**. The server scopes the generated prompt to your project folder and runs the configured coding agent with file-edit access.
-- **Ask mode:** Drop pins without categories or a project path, write questions about anything on your screen, and click **ask**. The agent runs in read-only mode (`--permission-mode plan` on Claude Code, `-s read-only` on Codex) and returns its answer inside **agent says** without modifying files.
-
-![Goggles ask mode returning an inline explanation inside the panel](docs/assets/demo-ask-mode.png)
-
-## Supported coding agents
-
-Set `GOGGLES_AGENT` in `server/.env` (or leave it on `auto`, which detects `claude`, `codex`, or `kimi` on `PATH` and falls back to `prompt-only` when none is installed):
-
-| `GOGGLES_AGENT` | CLI invoked | Project mode flags | Ask mode behavior |
-| --- | --- | --- | --- |
-| `auto` *(default)* | First found of `claude`, `codex`, `kimi`, else `prompt-only` | Matches detected runner | Matches detected runner |
-| `claude` | `claude -p` | `--permission-mode acceptEdits --output-format json --add-dir <session>` | `--permission-mode plan` (read-only) |
-| `codex` | `codex exec` | `-C <workDir> -s workspace-write --add-dir <session>` | `-s read-only` |
-| `kimi` | `kimi -p` | `--output-format stream-json --add-dir <session>` | Conversational prompt, no project dir |
-| `custom` | `GOGGLES_AGENT_CMD` | Interpolates `{prompt_file}`, `{session_dir}`, `{work_dir}`, `{mode}` | Same placeholders plus `GOGGLES_MODE=ask` env var |
-| `prompt-only` | None | Saves screenshots + `prompt.md`, returns file paths | Saves screenshots + `prompt.md`, previews prompt in panel |
+</details>
 
 <details>
-<summary>Inspect an example generated <code>prompt.md</code> bundle</summary>
+<summary>Example generated <code>prompt.md</code> bundle</summary>
 
 ```markdown
 # What I'm looking at: Checkout — Acme App
@@ -84,41 +163,8 @@ Set `GOGGLES_AGENT` in `server/.env` (or leave it on `auto`, which detects `clau
 
 </details>
 
-## Two-minute quickstart
-
-### Prerequisites
-
-- Node.js 20 or later
-- Firefox or Zen Browser
-- Optional: `claude`, `codex`, or `kimi` CLI on `PATH` (Goggles runs in `prompt-only` mode automatically if none is installed)
-
-### 1. Install and start the local server
-
-```bash
-git clone https://github.com/hsutaiyu/goggles.git
-cd goggles
-npm install
-npm run dev
-```
-
-The server binds to `http://127.0.0.1:8766`, prints the active agent runner, and prints a fresh 256-bit bearer token. To customize the port, agent runner, or fixed token, copy `server/.env.example` to `server/.env`.
-
-### 2. Load the extension in Firefox or Zen
-
-1. Open `about:debugging` in Firefox or Zen.
-2. Select **This Firefox → Load Temporary Add-on**.
-3. Choose `extension/manifest.json`.
-
-### 3. Connect and drop your first pin
-
-1. Open any webpage and press **`Alt+Shift+G`** (or click the Goggles toolbar icon).
-2. Paste the bearer token from the server console and click **→**. The header pill flips from `napping` to `online · <agent>`.
-3. If you changed `GOGGLES_PORT`, enter your local URL (for example `http://127.0.0.1:9000`) in the server URL field.
-4. Click **start tagging**, click any element to drop a pin and write a note, press `Esc` when finished, and click **send** (or switch to **ask**).
-
-Click **×** in the panel header to tear down the panel, floating button, and overlays cleanly from the page.
-
-## Scripts
+<details>
+<summary>Developer scripts</summary>
 
 ```bash
 npm run dev        # Start the companion server with hot reload (127.0.0.1:8766)
@@ -127,18 +173,7 @@ npm run test       # Run Node test suites for server and WebExtension JSDOM test
 npm run build      # Compile TypeScript server to server/dist/
 ```
 
-## Security and privacy model
-
-- **Loopback only:** The Express server listens strictly on `127.0.0.1`.
-- **Zero page-context CORS exposure:** All `/api/health`, `/api/pick-directory`, and `/api/annotate` calls run from the privileged extension background script rather than injected webpage scripts, so malicious websites cannot probe or read your local Goggles server.
-- **Constant-time bearer auth:** Every mutation route validates a 256-bit bearer token using `crypto.timingSafeEqual`.
-- **Local storage only:** Full-page screenshots, cropped element zones, and prompts stay inside `.atc/sessions/<id>/` on your machine. Add `.atc/` to your project’s `.gitignore`.
-
-## Limitations
-
-- **Temporary add-on loading:** Goggles is not published to `addons.mozilla.org`, so standard Firefox and Zen reload it via `about:debugging` after a browser restart (a fixed Gecko ID in `manifest.json` preserves your saved token, folder, and custom port across reloads).
-- **DOM boundaries:** Cross-origin iframes and closed Shadow DOM trees cannot be inspected by content scripts.
-- **Single-turn dispatch:** Each click of **send** or **ask** dispatches one self-contained prompt bundle rather than maintaining a multi-turn terminal chat.
+</details>
 
 ## License
 

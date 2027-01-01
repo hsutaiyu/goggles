@@ -3,6 +3,7 @@ if (!window.GogglesSelectorGenerator) {
   throw new Error('Goggles selector generator missing');
 }
 
+const ext = typeof browser !== 'undefined' ? browser : chrome;
 const { generateSelector, generateXPath, generateDomPath } = window.GogglesSelectorGenerator;
 
 if (window.__gogglesContentScriptLoaded) {
@@ -64,7 +65,7 @@ const COMPUTED_STYLE_WHITELIST = new Set([
 const PANEL_HTML = `
   <div id="goggles-panel">
     <header>
-      <div class="logo" style="background-image: url('${browser.runtime.getURL('icons/goggles.png')}')"></div>
+      <div class="logo" style="background-image: url('${ext.runtime.getURL('icons/goggles.png')}')"></div>
       <div class="brand"><h1>GOGGLES</h1></div>
       <span id="goggles-status" class="status disconnected">napping</span>
       <button id="goggles-close-panel" class="close-button" title="Close">×</button>
@@ -527,7 +528,7 @@ function createFab(initialRight, initialTop) {
   fab.style.borderRadius = '50%';
   fab.style.border = '1px solid #00d4ff';
   fab.style.backgroundColor = '#0b0d10';
-  fab.style.backgroundImage = `url('${browser.runtime.getURL('icons/goggles.png')}')`;
+  fab.style.backgroundImage = `url('${ext.runtime.getURL('icons/goggles.png')}')`;
   fab.style.backgroundSize = 'cover';
   fab.style.backgroundPosition = 'center';
   fab.style.boxShadow = '0 0 0 1px rgba(0,0,0,0.4), 0 4px 14px rgba(0,0,0,0.5), 0 0 14px rgba(0, 212, 255, 0.35)';
@@ -642,11 +643,11 @@ function applyMode(mode) {
   if (responseSection) responseSection.hidden = !isAsk;
   if (sendButton) sendButton.textContent = isAsk ? 'ask' : 'send';
 
-  browser.storage.local.set({ gogglesMode: currentMode }).catch(() => {});
+  ext.storage.local.set({ gogglesMode: currentMode }).catch(() => {});
 }
 
 async function loadPanelSettings() {
-  const stored = await browser.storage.local.get(['gogglesToken', 'gogglesWorkDir', 'gogglesMode', 'gogglesServerUrl']);
+  const stored = await ext.storage.local.get(['gogglesToken', 'gogglesWorkDir', 'gogglesMode', 'gogglesServerUrl']);
   const tokenInput = panelRoot.getElementById('goggles-token');
   if (tokenInput) tokenInput.value = stored.gogglesToken ?? '';
   const workDirInput = panelRoot.getElementById('goggles-workdir');
@@ -660,7 +661,7 @@ async function saveServerUrlFromPanel() {
   const input = panelRoot.getElementById('goggles-server-url');
   const raw = input.value.trim().replace(/\/+$/, '');
   try {
-    await browser.storage.local.set({ gogglesServerUrl: raw });
+    await ext.storage.local.set({ gogglesServerUrl: raw });
     await checkServerHealth();
   } catch (error) {
     console.error('[Goggles] Failed to save server URL:', error);
@@ -673,7 +674,7 @@ async function saveTokenFromPanel() {
   const token = tokenInput.value.trim();
 
   try {
-    await browser.storage.local.set({ gogglesToken: token });
+    await ext.storage.local.set({ gogglesToken: token });
     feedback.textContent = 'token saved';
     feedback.className = 'token-feedback success';
     setTimeout(() => {
@@ -690,7 +691,7 @@ async function saveWorkDirFromPanel() {
   const workDirInput = panelRoot.getElementById('goggles-workdir');
   const workDir = workDirInput.value.trim();
   try {
-    await browser.storage.local.set({ gogglesWorkDir: workDir });
+    await ext.storage.local.set({ gogglesWorkDir: workDir });
   } catch (error) {
     console.error('[Goggles] Failed to save workDir:', error);
   }
@@ -705,13 +706,13 @@ async function pickWorkDirFromPanel() {
   feedback.className = 'token-feedback';
 
   try {
-    const result = await browser.runtime.sendMessage({ type: 'PICK_DIRECTORY' });
+    const result = await ext.runtime.sendMessage({ type: 'PICK_DIRECTORY' });
     if (result?.cancelled) {
       feedback.textContent = 'cancelled';
       feedback.className = 'token-feedback';
     } else if (result?.path) {
       input.value = result.path;
-      await browser.storage.local.set({ gogglesWorkDir: result.path });
+      await ext.storage.local.set({ gogglesWorkDir: result.path });
       feedback.textContent = 'directory saved';
       feedback.className = 'token-feedback success';
       setTimeout(() => {
@@ -748,7 +749,7 @@ async function sendAnnotationsFromPanel() {
   const workDir = currentMode === 'ask' ? '' : await getWorkDir();
 
   try {
-    const result = await browser.runtime.sendMessage({
+    const result = await ext.runtime.sendMessage({
       type: 'SEND_ANNOTATIONS',
       pins: pinArray,
       workDir,
@@ -785,7 +786,7 @@ async function sendAnnotationsFromPanel() {
 }
 
 async function getWorkDir() {
-  const stored = await browser.storage.local.get(['gogglesWorkDir']);
+  const stored = await ext.storage.local.get(['gogglesWorkDir']);
   return stored.gogglesWorkDir ?? '';
 }
 
@@ -793,7 +794,7 @@ async function checkServerHealth() {
   const status = panelRoot?.getElementById('goggles-status');
   if (!status) return;
   try {
-    const response = await browser.runtime.sendMessage({ type: 'CHECK_HEALTH' });
+    const response = await ext.runtime.sendMessage({ type: 'CHECK_HEALTH' });
     if (response?.online) {
       status.textContent = response.agent ? `online · ${response.agent}` : 'online';
       status.className = 'status connected';
@@ -813,7 +814,7 @@ function toggleAnnotationModeFromPanel() {
 
 async function saveUiState(partial) {
   try {
-    await browser.storage.local.set(partial);
+    await ext.storage.local.set(partial);
   } catch (error) {
     console.error('[Goggles] Failed to save UI state:', error);
   }
@@ -821,7 +822,7 @@ async function saveUiState(partial) {
 
 async function requestDeactivateGoggles() {
   try {
-    await browser.runtime.sendMessage({ type: 'DEACTIVATE_GOGGLES' });
+    await ext.runtime.sendMessage({ type: 'DEACTIVATE_GOGGLES' });
   } catch (error) {
     console.error('[Goggles] Failed to deactivate:', error);
   }
@@ -905,7 +906,7 @@ function teardownGoggles() {
 // browser with messages (this is what froze Zen at 7+ GB).
 async function requestAnnotationModeToggle() {
   try {
-    await browser.runtime.sendMessage({ type: 'TOGGLE_ANNOTATION_MODE' });
+    await ext.runtime.sendMessage({ type: 'TOGGLE_ANNOTATION_MODE' });
   } catch (error) {
     console.error('[Goggles] Failed to toggle annotation mode:', error);
   }
@@ -1268,7 +1269,7 @@ function clearPins() {
   updatePinList();
 }
 
-browser.runtime.onMessage.addListener((message) => {
+ext.runtime.onMessage.addListener((message) => {
   if (message.type === 'ACTIVATE_GOGGLES') {
     showPanel();
   } else if (message.type === 'DEACTIVATE_GOGGLES') {
