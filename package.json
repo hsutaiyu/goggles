@@ -12,7 +12,7 @@
     "build": "cd server && npm run build",
     "test": "npm run test:server && npm run test:extension",
     "test:server": "cd server && npm test",
-    "test:extension": "cd extension && node --test tests/**/*.test.js",
+    "test:extension": "cd extension && node --test tests/*.test.js",
     "check": "npm run lint && npm run typecheck && npm run test",
     "dev": "cd server && npm run dev"
   },

@@ -10,7 +10,7 @@
     "start": "node dist/server.js",
     "lint": "eslint src tests",
     "lint:fix": "eslint src tests --fix",
-    "test": "tsx --test tests/**/*.test.ts"
+    "test": "tsx --test tests/*.test.ts"
   },
   "keywords": [
     "goggles",
