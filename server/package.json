@@ -1,6 +1,6 @@
 {
   "name": "goggles-server",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Local companion server for the Goggles browser extension.",
   "type": "module",
   "main": "dist/server.js",
@@ -15,6 +15,10 @@
   "keywords": [
     "goggles",
     "annotation",
+    "webextension",
+    "coding-agents",
+    "claude-code",
+    "codex",
     "kimi"
   ],
   "license": "MIT",

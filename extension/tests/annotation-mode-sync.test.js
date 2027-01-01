@@ -24,6 +24,9 @@ function makeContentEnv() {
       getURL: (path) => `moz-extension://mock/${path}`,
       sendMessage: (message) => {
         sentMessages.push(message);
+        if (message.type === 'CHECK_HEALTH') {
+          return Promise.resolve({ online: true, version: '1.6.0', agent: 'claude' });
+        }
         if (message.type === 'SEND_ANNOTATIONS') {
           return Promise.resolve({ success: true, output: 'hello from the agent' });
         }
@@ -293,5 +296,73 @@ describe('ask mode', () => {
 
     // The reply lands in the response area.
     assert.equal(shadow().getElementById('goggles-response-text').textContent, 'hello from the agent');
+  });
+});
+
+describe('background-routed health check and configurable server URL', () => {
+  it('content script checks health via background script instead of page fetch', async () => {
+    const { dom, getHandler, sentMessages } = makeContentEnv();
+    let pageFetchCalls = 0;
+    dom.window.fetch = () => {
+      pageFetchCalls += 1;
+      return Promise.reject(new Error('content script must not call page fetch'));
+    };
+
+    getHandler()({ type: 'ACTIVATE_GOGGLES' });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    assert.equal(pageFetchCalls, 0, 'must not call window.fetch from content script');
+    assert.ok(sentMessages.some((m) => m.type === 'CHECK_HEALTH'), 'must send CHECK_HEALTH to background');
+    const status = dom.window.document
+      .getElementById('goggles-panel-host')
+      .shadowRoot.getElementById('goggles-status');
+    assert.equal(status.textContent, 'online · claude');
+    assert.ok(status.classList.contains('connected'));
+  });
+
+  it('background script queries default port 8766 and honors custom gogglesServerUrl', async () => {
+    const fetchedUrls = [];
+    const storageData = {};
+    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', { runScripts: 'outside-only' });
+    let runtimeHandler = null;
+    dom.window.fetch = async (url) => {
+      fetchedUrls.push(url);
+      return { ok: true, json: async () => ({ status: 'ok', version: '1.6.0', agent: 'prompt-only' }) };
+    };
+    dom.window.browser = {
+      browserAction: { onClicked: { addListener: () => {} } },
+      runtime: {
+        onMessage: { addListener: (fn) => { runtimeHandler = fn; } },
+        onInstalled: { addListener: () => {} },
+      },
+      tabs: {
+        query: async () => [],
+        sendMessage: async () => {},
+        get: async () => ({}),
+        onRemoved: { addListener: () => {} },
+        onUpdated: { addListener: () => {} },
+      },
+      storage: {
+        local: {
+          get: async () => ({ ...storageData }),
+          set: async (obj) => Object.assign(storageData, obj),
+        },
+      },
+    };
+    dom.window.eval(backgroundSource);
+
+    const checkOnce = () =>
+      new Promise((resolve) => {
+        runtimeHandler({ type: 'CHECK_HEALTH' }, {}, resolve);
+      });
+
+    const res1 = await checkOnce();
+    assert.equal(res1.online, true);
+    assert.equal(res1.agent, 'prompt-only');
+    assert.equal(fetchedUrls[0], 'http://127.0.0.1:8766/api/health');
+
+    storageData.gogglesServerUrl = 'http://localhost:9999/';
+    await checkOnce();
+    assert.equal(fetchedUrls[1], 'http://localhost:9999/api/health');
   });
 });

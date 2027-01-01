@@ -85,6 +85,9 @@ const PANEL_HTML = `
         <button id="goggles-pick-workdir" title="Pick folder">⋯</button>
       </div>
       <div id="goggles-workdir-feedback" class="token-feedback"></div>
+      <div class="server-row">
+        <input id="goggles-server-url" type="text" placeholder="http://127.0.0.1:8766" title="Local Goggles server URL" />
+      </div>
     </section>
     <section class="pins">
       <div class="pins-header">
@@ -271,6 +274,18 @@ const PANEL_CSS = `
     padding: 0 9px;
   }
   .workdir-row button:hover { background: rgba(0, 212, 255, 0.18); }
+  .server-row { display: flex; gap: 6px; margin-top: 6px; }
+  .server-row input {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 6px;
+    color: #8b949e;
+    flex: 1;
+    font-family: inherit;
+    font-size: 10px;
+    padding: 5px 8px;
+  }
+  .server-row input:focus { outline: none; color: #e6edf3; border-color: rgba(0, 212, 255, 0.6); }
   .token-feedback {
     font-size: 10px;
     margin-top: 5px;
@@ -606,6 +621,7 @@ function bindPanelEvents() {
   root.getElementById('goggles-save-token').addEventListener('click', saveTokenFromPanel);
   root.getElementById('goggles-pick-workdir').addEventListener('click', pickWorkDirFromPanel);
   root.getElementById('goggles-workdir').addEventListener('change', saveWorkDirFromPanel);
+  root.getElementById('goggles-server-url').addEventListener('change', saveServerUrlFromPanel);
   root.getElementById('goggles-send').addEventListener('click', sendAnnotationsFromPanel);
   root.getElementById('goggles-close-panel').addEventListener('click', closePanel);
 }
@@ -630,12 +646,25 @@ function applyMode(mode) {
 }
 
 async function loadPanelSettings() {
-  const stored = await browser.storage.local.get(['gogglesToken', 'gogglesWorkDir', 'gogglesMode']);
+  const stored = await browser.storage.local.get(['gogglesToken', 'gogglesWorkDir', 'gogglesMode', 'gogglesServerUrl']);
   const tokenInput = panelRoot.getElementById('goggles-token');
   if (tokenInput) tokenInput.value = stored.gogglesToken ?? '';
   const workDirInput = panelRoot.getElementById('goggles-workdir');
   if (workDirInput) workDirInput.value = stored.gogglesWorkDir ?? '';
+  const serverUrlInput = panelRoot.getElementById('goggles-server-url');
+  if (serverUrlInput) serverUrlInput.value = stored.gogglesServerUrl ?? '';
   applyMode(stored.gogglesMode ?? 'project');
+}
+
+async function saveServerUrlFromPanel() {
+  const input = panelRoot.getElementById('goggles-server-url');
+  const raw = input.value.trim().replace(/\/+$/, '');
+  try {
+    await browser.storage.local.set({ gogglesServerUrl: raw });
+    await checkServerHealth();
+  } catch (error) {
+    console.error('[Goggles] Failed to save server URL:', error);
+  }
 }
 
 async function saveTokenFromPanel() {
@@ -733,6 +762,11 @@ async function sendAnnotationsFromPanel() {
         const responseText = panelRoot.getElementById('goggles-response-text');
         const reply = (result.output ?? '').trim();
         responseText.textContent = reply || "(the agent didn't say anything)";
+      } else if (result.agent === 'prompt-only') {
+        status.textContent = result.promptPath
+          ? `saved prompt to ${result.promptPath}`
+          : 'saved prompt.md — check server output.';
+        status.className = 'send-status success';
       } else {
         status.textContent = 'sent! check the server output or your project files.';
         status.className = 'send-status success';
@@ -756,11 +790,12 @@ async function getWorkDir() {
 }
 
 async function checkServerHealth() {
-  const status = panelRoot.getElementById('goggles-status');
+  const status = panelRoot?.getElementById('goggles-status');
+  if (!status) return;
   try {
-    const response = await fetch('http://127.0.0.1:8765/api/health');
-    if (response.ok) {
-      status.textContent = 'online';
+    const response = await browser.runtime.sendMessage({ type: 'CHECK_HEALTH' });
+    if (response?.online) {
+      status.textContent = response.agent ? `online · ${response.agent}` : 'online';
       status.className = 'status connected';
     } else {
       status.textContent = 'napping';

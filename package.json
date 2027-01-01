@@ -1,17 +1,19 @@
 {
   "name": "goggles",
-  "version": "1.5.0",
-  "description": "Visual webpage annotations for Kimi Code CLI.",
+  "version": "1.6.0",
+  "description": "Visual webpage annotations for CLI coding agents.",
   "private": true,
   "type": "module",
   "scripts": {
     "lint": "npm run lint:server && npm run lint:extension",
     "lint:server": "cd server && npm run lint",
     "lint:extension": "cd extension && npx eslint .",
+    "typecheck": "cd server && npx tsc --noEmit",
+    "build": "cd server && npm run build",
     "test": "npm run test:server && npm run test:extension",
     "test:server": "cd server && npm test",
-    "test:extension": "cd extension && npx --yes node --test tests/**/*.test.js",
-    "check": "npm run lint && npm run test",
+    "test:extension": "cd extension && node --test tests/**/*.test.js",
+    "check": "npm run lint && npm run typecheck && npm run test",
     "dev": "cd server && npm run dev"
   },
   "devDependencies": {

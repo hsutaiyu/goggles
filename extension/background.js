@@ -1,4 +1,15 @@
 const ACTIVE_SESSIONS = new Map();
+const DEFAULT_SERVER_URL = 'http://127.0.0.1:8766';
+const LOCAL_SERVER_RE = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/;
+
+async function getServerUrl() {
+  const { gogglesServerUrl } = await browser.storage.local.get(['gogglesServerUrl']);
+  const trimmed = typeof gogglesServerUrl === 'string' ? gogglesServerUrl.trim().replace(/\/+$/, '') : '';
+  if (trimmed && LOCAL_SERVER_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return DEFAULT_SERVER_URL;
+}
 
 async function setAnnotationMode(tabId, enabled) {
   const session = ACTIVE_SESSIONS.get(tabId) ?? { enabled: false, pins: [] };
@@ -77,6 +88,12 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
+    if (message.type === 'CHECK_HEALTH') {
+      const result = await checkServerHealth();
+      sendResponse(result);
+      return;
+    }
+
     if (message.type === 'SEND_ANNOTATIONS') {
       const tabId = sender.tab?.id;
       if (!tabId) return;
@@ -107,6 +124,22 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
+async function checkServerHealth() {
+  try {
+    const serverUrl = await getServerUrl();
+    const response = await fetch(`${serverUrl}/api/health`);
+    if (!response.ok) return { online: false };
+    const body = await response.json().catch(() => ({}));
+    return {
+      online: true,
+      version: body.version ?? '',
+      agent: body.agent ?? '',
+    };
+  } catch {
+    return { online: false };
+  }
+}
+
 async function pickDirectoryOnServer() {
   try {
     const { gogglesToken } = await browser.storage.local.get(['gogglesToken']);
@@ -114,7 +147,8 @@ async function pickDirectoryOnServer() {
       return { success: false, error: 'no server token set. paste it in the sidebar.' };
     }
 
-    const response = await fetch('http://127.0.0.1:8765/api/pick-directory', {
+    const serverUrl = await getServerUrl();
+    const response = await fetch(`${serverUrl}/api/pick-directory`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${gogglesToken}` },
     });
@@ -172,7 +206,8 @@ async function sendAnnotationsToServer(tabId, pins, workDir, mode) {
       return { success: false, error: 'no server token set. paste it in the sidebar.' };
     }
 
-    const response = await fetch('http://127.0.0.1:8765/api/annotate', {
+    const serverUrl = await getServerUrl();
+    const response = await fetch(`${serverUrl}/api/annotate`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -190,7 +225,14 @@ async function sendAnnotationsToServer(tabId, pins, workDir, mode) {
       return { success: false, error: responseBody.error ?? responseBody.message ?? `Server error ${response.status}` };
     }
 
-    return { success: true, sessionId: payload.sessionId, output: responseBody.output, status: responseBody.status };
+    return {
+      success: true,
+      sessionId: payload.sessionId,
+      agent: responseBody.agent,
+      promptPath: responseBody.promptPath,
+      output: responseBody.output,
+      status: responseBody.status,
+    };
   } catch (error) {
     console.error('[Goggles] Failed to send annotations:', error);
     return { success: false, error: error.message };

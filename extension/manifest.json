@@ -1,8 +1,13 @@
 {
   "manifest_version": 2,
   "name": "Goggles",
-  "version": "1.5.0",
-  "description": "Visually annotate webpages and send feedback to Kimi Code CLI.",
+  "version": "1.6.0",
+  "description": "Visually annotate webpages and send DOM context and screenshots to CLI coding agents.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "goggles@0xhans.dev"
+    }
+  },
   "permissions": [
     "activeTab",
     "tabs",
@@ -40,8 +45,8 @@
   "commands": {
     "_execute_browser_action": {
       "suggested_key": {
-        "default": "Ctrl+Shift+I",
-        "mac": "Command+Shift+I"
+        "default": "Alt+Shift+G",
+        "mac": "Alt+Shift+G"
       },
       "description": "Toggle Goggles panel"
     }

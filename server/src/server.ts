@@ -6,15 +6,17 @@ import { config } from './config.js';
 import { authMiddleware } from './auth.js';
 import { processScreenshots } from './screenshot-processor.js';
 import { generatePrompt, generateAskPrompt, type ScreenshotPaths } from './prompt-generator.js';
-import { buildKimiArgs, extractFinalReply } from './kimi-args.js';
+import { isBinaryAvailable, resolveAgent, runAgent } from './agent-runner.js';
 import type { AnnotationSession } from './types.js';
 
 const app = express();
 
 app.use(express.json({ limit: '50mb' }));
 
+const detectedAgent = resolveAgent(config.agent, config.agentCmd);
+
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', version: config.version });
+  res.json({ status: 'ok', version: config.version, agent: detectedAgent });
 });
 
 app.use('/api', authMiddleware);
@@ -38,7 +40,7 @@ app.post('/api/annotate', async (req: Request, res: Response) => {
         ? resolve(payload.workDir)
         : resolve(process.cwd(), '..');
 
-  console.log(`[Goggles] Received annotations for session ${sessionId} (mode: ${mode}, workDir: ${workDir})`);
+  console.log(`[Goggles] Received annotations for session ${sessionId} (mode: ${mode}, agent: ${detectedAgent}, workDir: ${workDir})`);
 
   try {
     const sessionDir = join(config.workspace, 'sessions', sessionId);
@@ -61,20 +63,24 @@ app.post('/api/annotate', async (req: Request, res: Response) => {
 
     console.log(`[Goggles] Saved session to ${sessionDir}`);
 
-    const kimiArgs = buildKimiArgs(prompt, sessionDir, workDir);
-    console.log(`[Goggles] Spawning kimi ${kimiArgs.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`);
-
-    const { stdout, stderr, exitCode } = await runKimi(kimiArgs, workDir);
-
-    const reply = extractFinalReply(stdout);
-    const output = reply || stdout.trim() || stderr.trim() || '(no output)';
+    const result = await runAgent({
+      preset: config.agent,
+      customCmd: config.agentCmd,
+      mode,
+      prompt,
+      promptPath,
+      sessionDir,
+      workDir,
+    });
 
     res.json({
       sessionId,
-      status: exitCode === 0 ? 'done' : 'error',
-      exitCode,
-      output,
+      agent: result.agent,
+      status: result.exitCode === 0 ? 'done' : 'error',
+      exitCode: result.exitCode,
+      output: result.output,
       path: sessionDir,
+      promptPath,
     });
   } catch (error) {
     console.error('[Goggles] Error processing annotation:', error);
@@ -82,34 +88,55 @@ app.post('/api/annotate', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/pick-directory', async (_req: Request, res: Response) => {
-  const scriptLines = [
-    'try',
-    '  set chosenFolder to choose folder with prompt "Select the project directory for this annotation batch"',
-    '  return POSIX path of chosenFolder',
-    'on error',
-    '  return "__CANCELLED__"',
-    'end try',
-  ];
-  const args: string[] = [];
-  for (const line of scriptLines) {
-    args.push('-e', line);
+app.post('/api/pick-directory', (_req: Request, res: Response) => {
+  if (process.platform === 'darwin') {
+    const scriptLines = [
+      'try',
+      '  set chosenFolder to choose folder with prompt "Select the project directory for this annotation batch"',
+      '  return POSIX path of chosenFolder',
+      'on error',
+      '  return "__CANCELLED__"',
+      'end try',
+    ];
+    const args: string[] = [];
+    for (const line of scriptLines) {
+      args.push('-e', line);
+    }
+
+    execFile('osascript', args, (error, stdout) => {
+      if (error) {
+        console.error('Folder picker failed:', error);
+        res.status(500).json({ error: 'Failed to open folder picker' });
+        return;
+      }
+      const trimmed = stdout.trim();
+      if (trimmed === '__CANCELLED__') {
+        res.json({ cancelled: true });
+        return;
+      }
+      res.json({ path: resolve(trimmed) });
+    });
+    return;
   }
 
-  execFile('osascript', args, (error, stdout) => {
-    if (error) {
-      console.error('Folder picker failed:', error);
-      res.status(500).json({ error: 'Failed to open folder picker' });
-      return;
-    }
+  if (process.platform === 'linux' && isBinaryAvailable('zenity')) {
+    execFile(
+      'zenity',
+      ['--file-selection', '--directory', '--title=Select project directory'],
+      (error, stdout) => {
+        if (error) {
+          res.json({ cancelled: true });
+          return;
+        }
+        const trimmed = stdout.trim();
+        res.json(trimmed ? { path: resolve(trimmed) } : { cancelled: true });
+      }
+    );
+    return;
+  }
 
-    const trimmed = stdout.trim();
-    if (trimmed === '__CANCELLED__') {
-      res.json({ cancelled: true });
-      return;
-    }
-
-    res.json({ path: resolve(trimmed) });
+  res.json({
+    error: 'Native folder picker requires macOS or Linux with zenity. Type or paste the project path directly.',
   });
 });
 
@@ -120,6 +147,7 @@ app.use((err: Error, _req: Request, res: Response, _next: express.NextFunction) 
 
 const server = app.listen(config.port, config.host, () => {
   console.log(`Goggles server running at http://${config.host}:${config.port}`);
+  console.log(`Agent: ${detectedAgent} (configured: ${config.agent})`);
   console.log(`Workspace: ${config.workspace}`);
   console.log(`Auth token: ${config.authToken}`);
 });
@@ -130,44 +158,5 @@ process.on('SIGINT', () => {
     process.exit(0);
   });
 });
-
-interface KimiResult {
-  stdout: string;
-  stderr: string;
-  exitCode: number | null;
-}
-
-async function runKimi(args: string[], workDir: string): Promise<KimiResult> {
-  return new Promise((resolve, reject) => {
-    const child = execFile('kimi', args, {
-      cwd: workDir,
-      maxBuffer: 1024 * 1024 * 50, // 50MB
-      env: {
-        ...process.env,
-        NO_COLOR: '1',
-        FORCE_COLOR: '0',
-      },
-    });
-
-    let stdout = '';
-    let stderr = '';
-
-    child.stdout?.on('data', (chunk) => {
-      stdout += chunk.toString('utf-8');
-    });
-
-    child.stderr?.on('data', (chunk) => {
-      stderr += chunk.toString('utf-8');
-    });
-
-    child.on('error', (error) => {
-      reject(error);
-    });
-
-    child.on('close', (exitCode) => {
-      resolve({ stdout, stderr, exitCode: exitCode ?? -1 });
-    });
-  });
-}
 
 export { server };
